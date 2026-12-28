@@ -130,16 +130,24 @@ async function publish(request, env, id) {
   const title = text(sent.title, 200), score = fileName(String(sent.score));
   if (!score.endsWith('.musicxml') || !Array.isArray(sent.guides) || !sent.guides.length || sent.guides.length > 40) throw new Refusal(400, 'There is nothing to publish.');
   const now = new Date().toISOString(), guides = sent.guides.map(g => readGuide(g, now));
+  // Lines of the score that the app plays itself. Songs published before this existed leave it out, and the app guesses.
+  if (sent.accompaniment !== undefined && !(Array.isArray(sent.accompaniment) && sent.accompaniment.length <= 200)) throw new Refusal(400, 'The accompaniment could not be read.');
+  const accompaniment = sent.accompaniment?.map(id => text(id, 60));
   if (new Set(guides.map(g => g.voiceId)).size !== guides.length) throw new Refusal(400, 'A voice was sent twice.');
   for (const name of [score, ...guides.map(g => g.file)]) if (!await env.GUIDES.head(fileKey(id, name))) throw new Refusal(409, 'A file did not arrive. Please publish again.');
 
   const stored = await env.GUIDES.get(key), before = stored ? await stored.json() : null;
   // Voices published earlier, perhaps by someone else, stay unless this publish replaces them.
-  const kept = (before?.guides || []).filter(g => !guides.some(n => n.voiceId === g.voiceId));
+  const kept = (before?.guides || []).filter(g => !guides.some(n => n.voiceId === g.voiceId) && !accompaniment?.includes(g.voiceId));
   const odd = [...guides, ...kept].find(g => Math.abs(g.bpm - guides[0].bpm) > .001);
   if (odd) throw new Refusal(409, odd.label + ' is already published at ' + odd.bpm + ' BPM, and these guides are at ' + guides[0].bpm + ' BPM. All voices need the same tempo.');
 
-  const manifest = { id, title, score, guides: [...guides, ...kept], publishedAt: now };
+  const manifest = { id, title, score, guides: [...guides, ...kept], accompaniment, publishedAt: now };
+  // How loud singers hear the piano part of the score, from 0 to 100. Songs without one leave it out.
+  if (sent.piano !== undefined) {
+    if (typeof sent.piano !== 'number' || !(sent.piano >= 0 && sent.piano <= 100)) throw new Refusal(400, 'The piano volume could not be read.');
+    manifest.piano = sent.piano;
+  }
   const saved = await env.GUIDES.put(key, JSON.stringify(manifest), {
     onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }),
     customMetadata: { title: encodeURIComponent(title), publishedAt: now },

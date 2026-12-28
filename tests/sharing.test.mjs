@@ -36,11 +36,11 @@ function site(env = { GUIDES: new FakeBucket(), OWNER_PASSCODE: PASSCODE }) {
   return { env, visitor };
 }
 const guide = (voiceId, file, more = {}) => ({ voiceId, label: 'Voice ' + voiceId, file, a: 0, b: 3, bpm: 80, leadTime: 3, offset: 0, ...more });
-async function publish(ask, voices, more) {
+async function publish(ask, voices, more, song) {
   const send = async ext => { const name = crypto.randomUUID() + '.' + ext; assert.equal((await ask('PUT', 'songs/' + SONG + '/' + name, 'content of ' + name)).status, 200); return name; };
   const score = await send('musicxml'), guides = [];
   for (const v of voices) guides.push(guide(v, await send('webm'), more));
-  return ask('POST', 'songs/' + SONG, { title: 'Row Your Boat – é', score, guides });
+  return ask('POST', 'songs/' + SONG, { title: 'Row Your Boat – é', score, guides, ...song });
 }
 async function director(s) { const ask = s.visitor(); assert.equal((await ask('POST', 'director', { passcode: ' ' + PASSCODE + ' ' })).status, 200); return ask; }
 
@@ -93,6 +93,24 @@ test('a publish that would break the song is refused and changes nothing', async
   assert.equal((await publish(ask, ['0:1'], { leadTime: 'soon' })).status, 400);
   assert.equal((await ask('PUT', 'songs/' + SONG + '/..%2Fconfig', 'x')).status, 404);
   assert.deepEqual(await (await ask('GET', 'songs/' + SONG)).json(), before);
+});
+
+test('the piano volume travels with the song', async () => {
+  const s = site(), ask = await director(s);
+  assert.equal((await (await publish(ask, ['0:1'])).json()).song.piano, undefined);
+  assert.equal((await publish(ask, ['0:1'], {}, { piano: 45 })).status, 200);
+  assert.equal((await (await ask('GET', 'songs/' + SONG)).json()).piano, 45);
+  for (const piano of [101, -1, 'loud', null]) assert.equal((await publish(ask, ['0:1'], {}, { piano })).status, 400);
+});
+
+test('a part that becomes accompaniment is no longer a recorded guide', async () => {
+  const s = site(), ask = await director(s);
+  assert.equal((await (await publish(ask, ['0:1', '1:1'])).json()).song.accompaniment, undefined);
+  const { song } = await (await publish(ask, ['0:1'], { label: 'Blue part' }, { accompaniment: ['1:1', '2:1'] })).json();
+  assert.deepEqual(song.guides.map(g => [g.voiceId, g.label]), [['0:1', 'Blue part']]);
+  assert.deepEqual(song.accompaniment, ['1:1', '2:1']);
+  assert.equal([...s.env.GUIDES.files.keys()].filter(k => k.startsWith('files/')).length, 2);
+  for (const accompaniment of ['1:1', [5]]) assert.equal((await publish(ask, ['0:1'], {}, { accompaniment })).status, 400);
 });
 
 test('missing Cloudflare settings are reported', async () => {
