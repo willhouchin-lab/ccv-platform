@@ -12,7 +12,7 @@ Listen back (the mixer) and the timing check play from the earliest recorded mea
 
 ## The studio screen
 
-Recording comes first: the score, the parts, then Record. Every Play or Record button becomes its own Stop button while it runs. Settings that are only needed now and then open in windows: Song settings (score file, part names, tempo), Headphones (what is heard while recording) and Timing and backups (timing check, small timing moves, downloads, the whole take). "Listen back" plays one part or all of them, with one speed and one loop button.
+Recording comes first: the score, the parts, then Record. Every Play or Record button becomes its own Stop button while it runs. Settings that are only needed now and then open in windows: Song settings (score file, part names, tempo), What I hear (while recording) and Timing and backups (timing check, small timing moves, downloads, the whole take). "Listen back" plays one part or all of them, with one speed and one loop button.
 
 The logo files in `images/` are made from the choir's logo with white lettering. The lettering is dark in `ccv-logo.png` so that it can be read on the light pages.
 
