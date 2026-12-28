@@ -1,0 +1,102 @@
+// Checks the server side of guide sharing against a stand-in for Cloudflare storage. Run with: node --test tests/sharing.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const source = readFileSync(new URL('../functions/api/[[path]].js', import.meta.url), 'utf8');
+const { onRequest } = await import('data:text/javascript,' + encodeURIComponent(source));
+
+class FakeBucket {
+  files = new Map(); count = 0;
+  async put(key, value, { onlyIf, customMetadata } = {}) {
+    const old = this.files.get(key);
+    if (onlyIf?.get('If-None-Match') === '*' && old) return null;
+    if (onlyIf?.get('If-Match') && onlyIf.get('If-Match') !== old?.httpEtag) return null;
+    const bytes = new Uint8Array(await new Response(value).arrayBuffer());
+    const file = { key, bytes, size: bytes.length, httpEtag: '"' + ++this.count + '"', customMetadata, uploaded: new Date() };
+    this.files.set(key, file);
+    return file;
+  }
+  async head(key) { return this.files.get(key) || null; }
+  async get(key) { const f = this.files.get(key); return f ? { ...f, body: f.bytes, json: async () => JSON.parse(new TextDecoder().decode(f.bytes)) } : null; }
+  async list({ prefix }) { return { objects: [...this.files.values()].filter(f => f.key.startsWith(prefix)), truncated: false }; }
+  async delete(keys) { for (const k of keys) this.files.delete(k); }
+}
+
+const SITE = 'https://choir.example', SONG = 'a'.repeat(64), PASSCODE = 'four plain test words';
+function site(env = { GUIDES: new FakeBucket(), OWNER_PASSCODE: PASSCODE }) {
+  const visitor = () => {
+    let jar = '';
+    return async (method, path, body, headers = {}) => {
+      const reply = await onRequest({ env, request: new Request(SITE + '/api/' + path, { method, headers: { Origin: SITE, Cookie: jar, ...headers }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }) });
+      const set = reply.headers.get('Set-Cookie');
+      if (set) { assert.match(set, /HttpOnly; Secure/); jar = [jar, set.split(';')[0]].filter(Boolean).join('; '); }
+      return reply;
+    };
+  };
+  return { env, visitor };
+}
+const guide = (voiceId, file, more = {}) => ({ voiceId, label: 'Voice ' + voiceId, file, a: 0, b: 3, bpm: 80, leadTime: 3, offset: 0, ...more });
+async function publish(ask, voices, more) {
+  const send = async ext => { const name = crypto.randomUUID() + '.' + ext; assert.equal((await ask('PUT', 'songs/' + SONG + '/' + name, 'content of ' + name)).status, 200); return name; };
+  const score = await send('musicxml'), guides = [];
+  for (const v of voices) guides.push(guide(v, await send('webm'), more));
+  return ask('POST', 'songs/' + SONG, { title: 'Row Your Boat – é', score, guides });
+}
+async function director(s) { const ask = s.visitor(); assert.equal((await ask('POST', 'director', { passcode: ' ' + PASSCODE + ' ' })).status, 200); return ask; }
+
+test('a published song opens through the choir link and nowhere else', async () => {
+  const s = site(), ask = await director(s), { token, song } = await (await publish(ask, ['0:1', '1:1'])).json();
+  const stranger = s.visitor(), file = 'songs/' + SONG + '/' + song.guides[0].file;
+  for (const path of ['songs', 'songs/' + SONG, file]) assert.equal((await stranger('GET', path)).status, 401);
+  assert.equal((await stranger('POST', 'choir', { token: 'f'.repeat(40) })).status, 401);
+  const singer = s.visitor();
+  assert.equal((await singer('POST', 'choir', { token })).status, 200);
+  assert.equal((await (await singer('GET', 'songs')).json()).songs[0].title, 'Row Your Boat – é');
+  assert.equal((await (await singer('GET', file)).text()), 'content of ' + song.guides[0].file);
+  assert.deepEqual(await (await singer('GET', 'status')).json(), { storage: true, passcode: true, director: false, choir: true });
+});
+
+test('only a director can change anything', async () => {
+  const s = site(), ask = await director(s), { token } = await (await publish(ask, ['0:1'])).json(), singer = s.visitor();
+  await singer('POST', 'choir', { token });
+  assert.equal((await singer('PUT', 'songs/' + SONG + '/' + crypto.randomUUID() + '.webm', 'x')).status, 401);
+  assert.equal((await singer('POST', 'songs/' + SONG, {})).status, 401);
+  assert.equal((await singer('POST', 'link')).status, 401);
+  assert.equal((await s.visitor()('POST', 'director', { passcode: 'wrong' })).status, 401);
+  assert.equal((await ask('POST', 'link', {}, { Origin: 'https://elsewhere.example' })).status, 403);
+  const forged = s.visitor();
+  assert.equal((await forged('POST', 'link', {}, { Cookie: 'ccv_director=' + (Date.now() + 1e9) + '.' + '0'.repeat(64) })).status, 401);
+  s.env.OWNER_PASSCODE = 'a new passcode';
+  assert.equal((await ask('POST', 'link')).status, 401, 'changing the passcode signs devices out');
+});
+
+test('publishing one voice replaces it, keeps the others and deletes the old recording', async () => {
+  const s = site(), ask = await director(s), first = await (await publish(ask, ['0:1', '1:1'])).json(), second = await (await publish(ask, ['0:1'])).json();
+  assert.equal(second.token, first.token);
+  const find = (r, id) => r.song.guides.find(g => g.voiceId === id).file;
+  assert.equal(second.song.guides.length, 2);
+  assert.equal(find(second, '1:1'), find(first, '1:1'));
+  assert.notEqual(find(second, '0:1'), find(first, '0:1'));
+  assert.equal((await ask('GET', 'songs/' + SONG + '/' + find(first, '0:1'))).status, 404);
+  assert.equal([...s.env.GUIDES.files.keys()].filter(k => k.startsWith('files/')).length, 3);
+});
+
+test('a publish that would break the song is refused and changes nothing', async () => {
+  const s = site(), ask = await director(s);
+  await publish(ask, ['0:1', '1:1']);
+  const before = await (await ask('GET', 'songs/' + SONG)).json();
+  const other = await publish(ask, ['0:1'], { bpm: 100 });
+  assert.equal(other.status, 409);
+  assert.match((await other.json()).error, /same tempo/);
+  const missing = crypto.randomUUID();
+  assert.equal((await ask('POST', 'songs/' + SONG, { title: 'x', score: missing + '.musicxml', guides: [guide('0:1', missing + '.webm')] })).status, 409);
+  assert.equal((await publish(ask, ['0:1'], { leadTime: 'soon' })).status, 400);
+  assert.equal((await ask('PUT', 'songs/' + SONG + '/..%2Fconfig', 'x')).status, 404);
+  assert.deepEqual(await (await ask('GET', 'songs/' + SONG)).json(), before);
+});
+
+test('missing Cloudflare settings are reported', async () => {
+  assert.deepEqual(await (await site({}).visitor()('GET', 'status')).json(), { storage: false, passcode: false, director: false, choir: false });
+  assert.equal((await site({}).visitor()('POST', 'director', { passcode: '' })).status, 503);
+  assert.equal((await site({ GUIDES: new FakeBucket() }).visitor()('POST', 'director', { passcode: '' })).status, 503);
+});

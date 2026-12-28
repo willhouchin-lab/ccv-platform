@@ -1,11 +1,26 @@
-# Cambridge Common Voices — Recording Studio 0.3 — Multi-Voice
+# Cambridge Common Voices — Recording Studio 0.7 — Sharing
 
-Static, mobile-first technical prototype. Deploy index.html to an HTTPS static host such as Cloudflare Pages (no build command; output directory `.`). For local development, serve the folder at localhost, e.g. `python -m http.server 8000`. A secure context is necessary for microphone access.
+Mobile-first technical prototype on Cloudflare Pages (no build command; output directory `.`). `index.html` is the whole app and `functions/` is the server side of sharing. For local development without sharing, serve the folder at localhost, e.g. `python -m http.server 8000`. A secure context is necessary for microphone access.
 
 1. Import a local uncompressed score-partwise MusicXML file (the supplied Country Roads score has two voices sharing one staff). That score is deliberately not included in this repository/package. For testing, `scores/row-your-boat.musicxml` opens by itself when the page loads; importing another file replaces it until the page is reloaded.
 2. Select the voice and excerpt, set reference BPM (80 is a provisional default when no tempo is encoded), and play the synthesized reference.
 3. Wear headphones and record a guide. The first sung note of the selected voice and measures sounds briefly, followed by the count-in, which plays one bar of the time signature at the first selected measure to listen to and one more to clap along with (6/8 counts six eighth notes, stressed on 1 and 4; with one or two beats per bar, each of these is two bars). The page returns to the score when recording starts, and an optional faint metronome continues in the singer's headphones; it is not mixed into the saved take. The screen shows when to listen and when to clap. The app finds the claps in the finished recording and uses how late they landed to cancel that take's headphone and microphone delay. If the claps are unclear, the timing is left unchanged and the app says what it heard. Takes recorded before this feature are not altered. Listen back, set a practice speed, and use the alignment offset to compensate for device latency. Record each voice separately using its own controls. Re-recording replaces only that voice after confirmation. Guides and alignment settings are saved in IndexedDB when available, and restored by importing the same MusicXML on the same browser/device. Download each guide as a backup.
 
-The notation uses OpenSheetMusicDisplay 1.9.5 via CDN; internet access is necessary. Playback uses Web Audio and recorded audio uses MediaRecorder and pitch-preserving HTML audio playback. The current cursor mapping uses unique score onsets; validate against real score engraving. This is constant-tempo guided alignment, not automatic rubato alignment. Tempo changes, repeats, complex polyphony, compressed MXL, independently timed tracks, cloud take storage, accounts, member recording submissions and access control are not implemented. Microphone and browser playback require actual iOS/Android testing. Only use authorized music and test recordings. Do not collect real member data in this prototype.
+The notation uses OpenSheetMusicDisplay 1.9.5 via CDN; internet access is necessary. Playback uses Web Audio and recorded audio uses MediaRecorder and pitch-preserving HTML audio playback. The current cursor mapping uses unique score onsets; validate against real score engraving. This is constant-tempo guided alignment, not automatic rubato alignment. Tempo changes, repeats, complex polyphony, compressed MXL, independently timed tracks, accounts and member recording submissions are not implemented. Microphone and browser playback require actual iOS/Android testing. Only use authorized music and test recordings. Do not collect real member data in this prototype.
 
 The rehearsal mixer and the alignment check play from the earliest recorded measure to the latest. A voice with a shorter recording is silent outside its own measures. All guides in a mix still need the same reference tempo. While recording, other recorded voices can be heard wherever their measures overlap the selected ones.
+
+## Sharing with singers
+
+A director unlocks "Publish for singers" with the passcode and publishes the open score with every guide recorded on that device. The app then shows the private choir link. Opening it loads the published song in the mixer with the recording tools hidden, and the phone remembers it. Publishing a voice again replaces that voice and deletes its old recording; other published voices stay. All voices of a song must share one tempo.
+
+Published songs live in a private Cloudflare R2 bucket, never in this repository. The Cloudflare Pages project needs these settings, separately for Production and Preview:
+
+| Setting | Production | Preview |
+| --- | --- | --- |
+| R2 binding `GUIDES` | `ccv-guides` | `ccv-guides-test` |
+| Secret `OWNER_PASSCODE` | the real owner passcode | a different, throwaway one |
+
+Previews are public, so publish only test takes there. Personal codes for each person who records, removing a song, replacing the link and the printable card are not built yet.
+
+Run the server checks with `node --test tests/sharing.test.mjs`. To try sharing locally, run `npx wrangler pages dev . --r2 GUIDES --binding OWNER_PASSCODE=...` in this folder.
