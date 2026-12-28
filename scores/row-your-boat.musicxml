@@ -109,7 +109,7 @@
  </part-list>
  <part id="P1">
   <!--============== Part: P1, Measure: 1 ==============-->
-  <measure number="1" width="210">
+  <measure number="1" width="191">
    <print new-page="yes">
     <system-layout>
      <system-margins>
@@ -148,8 +148,12 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>Row</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="141" default-y="-50">
+   <note color="#000000" default-x="132" default-y="-50">
     <pitch>
      <step>C</step>
      <octave>5</octave>
@@ -161,10 +165,14 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>row</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P1, Measure: 2 ==============-->
-  <measure number="2" width="171">
+  <measure number="2" width="180">
    <note color="#000000" default-x="15" default-y="-50">
     <pitch>
      <step>C</step>
@@ -176,8 +184,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>row</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="65" default-y="-45">
+   <note color="#000000" default-x="67" default-y="-45">
     <pitch>
      <step>D</step>
      <octave>5</octave>
@@ -188,8 +200,12 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>your</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="102" default-y="-40">
+   <note color="#000000" default-x="121" default-y="-40">
     <pitch>
      <step>E</step>
      <octave>5</octave>
@@ -201,10 +217,14 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>boat</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P1, Measure: 3 ==============-->
-  <measure number="3" width="190">
+  <measure number="3" width="191">
    <note color="#000000" default-x="15" default-y="-40">
     <pitch>
      <step>E</step>
@@ -216,8 +236,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>gent</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="65" default-y="-45">
+   <note color="#000000" default-x="59" default-y="-45">
     <pitch>
      <step>D</step>
      <octave>5</octave>
@@ -228,8 +252,12 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="102" default-y="-40">
+   <note color="#000000" default-x="106" default-y="-40">
     <pitch>
      <step>E</step>
      <octave>5</octave>
@@ -240,8 +268,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>down</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="153" default-y="-35">
+   <note color="#000000" default-x="160" default-y="-35">
     <pitch>
      <step>F</step>
      <octave>5</octave>
@@ -252,10 +284,14 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>the</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P1, Measure: 4 ==============-->
-  <measure number="4" width="171">
+  <measure number="4" width="181">
    <note color="#000000" default-x="15" default-y="-30">
     <pitch>
      <step>G</step>
@@ -268,10 +304,14 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>stream</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P1, Measure: 5 ==============-->
-  <measure number="5" width="235">
+  <measure number="5" width="233">
    <note color="#000000" default-x="15" default-y="-19">
     <pitch>
      <step>C</step>
@@ -284,8 +324,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">begin</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>Mer</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="51" default-y="-19">
+   <note color="#000000" default-x="53" default-y="-19">
     <pitch>
      <step>C</step>
      <octave>6</octave>
@@ -297,8 +341,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">continue</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>middle</syllabic>
+     <text>ri</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="88" default-y="-19">
+   <note color="#000000" default-x="85" default-y="-19">
     <pitch>
      <step>C</step>
      <octave>6</octave>
@@ -310,8 +358,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">end</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="125" default-y="-29">
+   <note color="#000000" default-x="132" default-y="-29">
     <pitch>
      <step>G</step>
      <octave>5</octave>
@@ -323,8 +375,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">begin</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>mer</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="162" default-y="-29">
+   <note color="#000000" default-x="169" default-y="-29">
     <pitch>
      <step>G</step>
      <octave>5</octave>
@@ -336,8 +392,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">continue</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>middle</syllabic>
+     <text>ri</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="199" default-y="-29">
+   <note color="#000000" default-x="201" default-y="-29">
     <pitch>
      <step>G</step>
      <octave>5</octave>
@@ -349,10 +409,14 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">end</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P1, Measure: 6 ==============-->
-  <measure number="6" width="272">
+  <measure number="6" width="274">
    <print new-system="yes">
     <system-layout>
      <system-margins>
@@ -377,8 +441,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">begin</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>mer</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="93" default-y="-39">
+   <note color="#000000" default-x="94" default-y="-39">
     <pitch>
      <step>E</step>
      <octave>5</octave>
@@ -390,6 +458,10 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">continue</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>middle</syllabic>
+     <text>ri</text>
+    </lyric>
    </note>
    <note color="#000000" default-x="129" default-y="-39">
     <pitch>
@@ -403,8 +475,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">end</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="165" default-y="-49">
+   <note color="#000000" default-x="167" default-y="-49">
     <pitch>
      <step>C</step>
      <octave>5</octave>
@@ -416,8 +492,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">begin</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>mer</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="200" default-y="-49">
+   <note color="#000000" default-x="204" default-y="-49">
     <pitch>
      <step>C</step>
      <octave>5</octave>
@@ -429,8 +509,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">continue</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>middle</syllabic>
+     <text>ri</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="236" default-y="-49">
+   <note color="#000000" default-x="239" default-y="-49">
     <pitch>
      <step>C</step>
      <octave>5</octave>
@@ -442,10 +526,14 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">end</beam>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P1, Measure: 7 ==============-->
-  <measure number="7" width="230">
+  <measure number="7" width="233">
    <note color="#000000" default-x="15" default-y="-30">
     <pitch>
      <step>G</step>
@@ -457,8 +545,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>Life</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="86" default-y="-35">
+   <note color="#000000" default-x="88" default-y="-35">
     <pitch>
      <step>F</step>
      <octave>5</octave>
@@ -469,8 +561,12 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>is</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="122" default-y="-40">
+   <note color="#000000" default-x="125" default-y="-40">
     <pitch>
      <step>E</step>
      <octave>5</octave>
@@ -481,8 +577,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>but</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="194" default-y="-45">
+   <note color="#000000" default-x="198" default-y="-45">
     <pitch>
      <step>D</step>
      <octave>5</octave>
@@ -493,10 +593,14 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>a</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P1, Measure: 8 ==============-->
-  <measure number="8" width="230">
+  <measure number="8" width="232">
    <note color="#000000" default-x="15" default-y="-50">
     <pitch>
      <step>C</step>
@@ -509,10 +613,14 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part1verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>dream</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P1, Measure: 9 ==============-->
-  <measure number="9" width="186">
+  <measure number="9" width="181">
    <note default-x="15">
     <rest />
     <duration>768</duration>
@@ -523,7 +631,7 @@
    </note>
   </measure>
   <!--============== Part: P1, Measure: 10 ==============-->
-  <measure number="10" width="130">
+  <measure number="10" width="128">
    <note default-x="15">
     <rest />
     <duration>768</duration>
@@ -539,7 +647,7 @@
  </part>
  <part id="P2">
   <!--============== Part: P2, Measure: 1 ==============-->
-  <measure number="1" width="210">
+  <measure number="1" width="191">
    <print new-page="yes">
     <system-layout>
      <system-margins>
@@ -584,7 +692,7 @@
    </note>
   </measure>
   <!--============== Part: P2, Measure: 2 ==============-->
-  <measure number="2" width="171">
+  <measure number="2" width="180">
    <note default-x="15">
     <rest />
     <duration>768</duration>
@@ -595,7 +703,7 @@
    </note>
   </measure>
   <!--============== Part: P2, Measure: 3 ==============-->
-  <measure number="3" width="190">
+  <measure number="3" width="191">
    <note color="#000000" default-x="15" default-y="-50">
     <pitch>
      <step>C</step>
@@ -608,8 +716,12 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>Row</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="102" default-y="-50">
+   <note color="#000000" default-x="106" default-y="-50">
     <pitch>
      <step>C</step>
      <octave>4</octave>
@@ -621,10 +733,14 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>row</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P2, Measure: 4 ==============-->
-  <measure number="4" width="171">
+  <measure number="4" width="181">
    <note color="#000000" default-x="15" default-y="-50">
     <pitch>
      <step>C</step>
@@ -636,8 +752,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>row</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="65" default-y="-45">
+   <note color="#000000" default-x="67" default-y="-45">
     <pitch>
      <step>D</step>
      <octave>4</octave>
@@ -648,8 +768,12 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>your</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="102" default-y="-40">
+   <note color="#000000" default-x="121" default-y="-40">
     <pitch>
      <step>E</step>
      <octave>4</octave>
@@ -661,10 +785,14 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>boat</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P2, Measure: 5 ==============-->
-  <measure number="5" width="235">
+  <measure number="5" width="233">
    <note color="#000000" default-x="15" default-y="-40">
     <pitch>
      <step>E</step>
@@ -676,8 +804,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>gent</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="88" default-y="-45">
+   <note color="#000000" default-x="85" default-y="-45">
     <pitch>
      <step>D</step>
      <octave>4</octave>
@@ -688,8 +820,12 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="125" default-y="-40">
+   <note color="#000000" default-x="132" default-y="-40">
     <pitch>
      <step>E</step>
      <octave>4</octave>
@@ -700,8 +836,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>down</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="199" default-y="-35">
+   <note color="#000000" default-x="201" default-y="-35">
     <pitch>
      <step>F</step>
      <octave>4</octave>
@@ -712,10 +852,14 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-80" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>the</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P2, Measure: 6 ==============-->
-  <measure number="6" width="272">
+  <measure number="6" width="274">
    <print new-system="yes">
     <system-layout>
      <system-margins>
@@ -742,10 +886,14 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>stream</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P2, Measure: 7 ==============-->
-  <measure number="7" width="230">
+  <measure number="7" width="233">
    <note color="#000000" default-x="15" default-y="-19">
     <pitch>
      <step>C</step>
@@ -758,8 +906,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">begin</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>Mer</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="50" default-y="-19">
+   <note color="#000000" default-x="53" default-y="-19">
     <pitch>
      <step>C</step>
      <octave>5</octave>
@@ -771,8 +923,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">continue</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>middle</syllabic>
+     <text>ri</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="86" default-y="-19">
+   <note color="#000000" default-x="88" default-y="-19">
     <pitch>
      <step>C</step>
      <octave>5</octave>
@@ -784,8 +940,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">end</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="122" default-y="-29">
+   <note color="#000000" default-x="125" default-y="-29">
     <pitch>
      <step>G</step>
      <octave>4</octave>
@@ -797,8 +957,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">begin</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>mer</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="158" default-y="-29">
+   <note color="#000000" default-x="163" default-y="-29">
     <pitch>
      <step>G</step>
      <octave>4</octave>
@@ -810,8 +974,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">continue</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>middle</syllabic>
+     <text>ri</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="194" default-y="-29">
+   <note color="#000000" default-x="198" default-y="-29">
     <pitch>
      <step>G</step>
      <octave>4</octave>
@@ -823,10 +991,14 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">end</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P2, Measure: 8 ==============-->
-  <measure number="8" width="230">
+  <measure number="8" width="232">
    <note color="#000000" default-x="15" default-y="-39">
     <pitch>
      <step>E</step>
@@ -839,8 +1011,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">begin</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>mer</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="50" default-y="-39">
+   <note color="#000000" default-x="52" default-y="-39">
     <pitch>
      <step>E</step>
      <octave>4</octave>
@@ -852,8 +1028,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">continue</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>middle</syllabic>
+     <text>ri</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="86" default-y="-39">
+   <note color="#000000" default-x="87" default-y="-39">
     <pitch>
      <step>E</step>
      <octave>4</octave>
@@ -865,8 +1045,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">end</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="122" default-y="-49">
+   <note color="#000000" default-x="125" default-y="-49">
     <pitch>
      <step>C</step>
      <octave>4</octave>
@@ -878,8 +1062,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">begin</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>begin</syllabic>
+     <text>mer</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="158" default-y="-49">
+   <note color="#000000" default-x="162" default-y="-49">
     <pitch>
      <step>C</step>
      <octave>4</octave>
@@ -891,8 +1079,12 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">continue</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>middle</syllabic>
+     <text>ri</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="194" default-y="-49">
+   <note color="#000000" default-x="197" default-y="-49">
     <pitch>
      <step>C</step>
      <octave>4</octave>
@@ -904,10 +1096,14 @@
     <stem>down</stem>
     <staff>1</staff>
     <beam number="1">end</beam>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>end</syllabic>
+     <text>ly</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P2, Measure: 9 ==============-->
-  <measure number="9" width="186">
+  <measure number="9" width="181">
    <note color="#000000" default-x="15" default-y="-30">
     <pitch>
      <step>G</step>
@@ -919,8 +1115,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>Life</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="64" default-y="-35">
+   <note color="#000000" default-x="63" default-y="-35">
     <pitch>
      <step>F</step>
      <octave>4</octave>
@@ -931,8 +1131,12 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>is</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="100" default-y="-40">
+   <note color="#000000" default-x="98" default-y="-40">
     <pitch>
      <step>E</step>
      <octave>4</octave>
@@ -943,8 +1147,12 @@
     <type>quarter</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>but</text>
+    </lyric>
    </note>
-   <note color="#000000" default-x="150" default-y="-45">
+   <note color="#000000" default-x="146" default-y="-45">
     <pitch>
      <step>D</step>
      <octave>4</octave>
@@ -955,10 +1163,14 @@
     <type>eighth</type>
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>a</text>
+    </lyric>
    </note>
   </measure>
   <!--============== Part: P2, Measure: 10 ==============-->
-  <measure number="10" width="130">
+  <measure number="10" width="128">
    <note color="#000000" default-x="15" default-y="-50">
     <pitch>
      <step>C</step>
@@ -971,6 +1183,10 @@
     <dot />
     <stem>down</stem>
     <staff>1</staff>
+    <lyric default-y="-86" number="part2verse1" color="#000000">
+     <syllabic>single</syllabic>
+     <text>dream</text>
+    </lyric>
    </note>
    <barline>
     <bar-style>light-heavy</bar-style>
