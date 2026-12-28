@@ -280,7 +280,7 @@ $('copyLink').onclick=async()=>{try{await navigator.clipboard.writeText($('choir
 $('shareLink').onclick=()=>navigator.share({title:'Cambridge Common Voices practice songs',url:$('choirLink').value}).catch(()=>{});
 
 /* The singer's screens. Song, then part, then practice: one question at a time, with the key word in colour. Playback uses the same mixer as the studio. */
-let songs=[],openedSong=null,part=null,hearing='louder',choirVisit=0,waitingSong=null,wakeLock=null;
+let songs=[],openedSong=null,part=null,hearing='mine',choirVisit=0,waitingSong=null,wakeLock=null;
 const PART_MEMORY='ccv-part',ONE_LINE={renderSingleHorizontalStaffline:true,drawPartNames:false,drawMeasureNumbers:false};
 // Slowest to fastest, and from the singer alone to the whole choir.
 const SPEEDS=[[.5,'Very slow'],[.75,'Slow'],[1,'Normal']],HEARING=[['mine','Only me'],['louder','Me louder'],['all','Everyone']];
