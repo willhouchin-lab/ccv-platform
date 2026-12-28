@@ -1,4 +1,4 @@
-# Cambridge Common Voices — Recording Studio 0.7 — Sharing
+# Cambridge Common Voices — Recording Studio 0.8 — Singers
 
 Mobile-first technical prototype on Cloudflare Pages (no build command; output directory `.`). `index.html` is the whole app and `functions/` is the server side of sharing. For local development without sharing, serve the folder at localhost, e.g. `python -m http.server 8000`. A secure context is necessary for microphone access.
 
@@ -12,7 +12,7 @@ The rehearsal mixer and the alignment check play from the earliest recorded meas
 
 ## Sharing with singers
 
-A director unlocks "Publish for singers" with the passcode and publishes the open score with every guide recorded on that device. The app then shows the private choir link. Opening it loads the published song in the mixer with the recording tools hidden, and the phone remembers it. Publishing a voice again replaces that voice and deletes its old recording; other published voices stay. All voices of a song must share one tempo.
+A director unlocks "Publish for singers" with the passcode and publishes the open score with every guide recorded on that device. The app then shows the private choir link. Opening it shows the singer's screens: choose a song, choose a part, then practice with Play, what to hear, speed and repeat. The phone remembers the link and the part. With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing a voice again replaces that voice and deletes its old recording; other published voices stay. All voices of a song must share one tempo.
 
 Published songs live in a private Cloudflare R2 bucket, never in this repository. The Cloudflare Pages project needs these settings, separately for Production and Preview:
 
