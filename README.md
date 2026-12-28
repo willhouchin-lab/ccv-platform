@@ -1,4 +1,4 @@
-# Cambridge Common Voices — Recording Studio 0.8 — Singers
+# Cambridge Common Voices — Recording Studio 0.9 — Piano
 
 Mobile-first technical prototype on Cloudflare Pages (no build command; output directory `.`). `index.html` is the whole app and `functions/` is the server side of sharing. For local development without sharing, serve the folder at localhost, e.g. `python -m http.server 8000`. A secure context is necessary for microphone access.
 
@@ -9,6 +9,14 @@ Mobile-first technical prototype on Cloudflare Pages (no build command; output d
 The notation uses OpenSheetMusicDisplay 1.9.5 via CDN; internet access is necessary. Playback uses Web Audio and recorded audio uses MediaRecorder and pitch-preserving HTML audio playback. The current cursor mapping uses unique score onsets; validate against real score engraving. This is constant-tempo guided alignment, not automatic rubato alignment. Tempo changes, repeats, complex polyphony, compressed MXL, independently timed tracks, accounts and member recording submissions are not implemented. Microphone and browser playback require actual iOS/Android testing. Only use authorized music and test recordings. Do not collect real member data in this prototype.
 
 The rehearsal mixer and the alignment check play from the earliest recorded measure to the latest. A voice with a shorter recording is silent outside its own measures. All guides in a mix still need the same reference tempo. While recording, other recorded voices can be heard wherever their measures overlap the selected ones.
+
+## Parts and piano accompaniment
+
+Importing a score asks which parts will be recorded and which are accompaniment, and what the recorded parts are called. "Choose and name parts" opens the same window later. The app's first guess is that a part named piano, keyboard, organ or accompaniment, or a two-staff keyboard part, is accompaniment, unless it has words. The choice is kept on the device for each score and goes to singers with the song. Renaming a part, or making it accompaniment and back, keeps its recording.
+
+All accompaniment sounds as a piano, whatever instrument it is written for. It plays with the reference, in the headphones while recording (after the count-in, never mixed into the take), with a single guide, in the mixer and alignment check, and on the singer's screen under every "Who I Hear" choice. The notes are scheduled from the score and follow the recorded voices, so slower practice changes neither pitch nor clarity. The volume set in the mixer is published with the song. Dynamics, pedalling and tempo changes in the score are not played.
+
+The sounds in `sounds/piano/` are named by MIDI note number, one for every three semitones, and only those a score needs are downloaded. They come from the Salamander Grand Piano (see `THIRD-PARTY-NOTICES.md`).
 
 ## Sharing with singers
 
