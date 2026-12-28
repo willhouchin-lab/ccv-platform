@@ -12,7 +12,7 @@ The rehearsal mixer and the alignment check play from the earliest recorded meas
 
 ## Sharing with singers
 
-A director unlocks "Publish for singers" with the passcode and publishes the open score with every guide recorded on that device. The app then shows the private choir link. Opening it shows the singer's screens: choose a song, choose a part, then practice with Play, what to hear, speed and repeat. The phone remembers the link and the part. With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing a voice again replaces that voice and deletes its old recording; other published voices stay. All voices of a song must share one tempo.
+A director unlocks "Publish for singers" with the passcode and publishes the open score with every guide recorded on that device. The app then shows the private choir link. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear each open their own short list. The phone remembers the link and the part. With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing a voice again replaces that voice and deletes its old recording; other published voices stay. All voices of a song must share one tempo.
 
 Published songs live in a private Cloudflare R2 bucket, never in this repository. The Cloudflare Pages project needs these settings, separately for Production and Preview:
 
