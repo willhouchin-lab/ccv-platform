@@ -186,3 +186,31 @@ test('missing Cloudflare settings are reported', async () => {
   assert.equal((await site({}).visitor()('POST', 'director', { passcode: '' })).status, 503);
   assert.equal((await site({ GUIDES: new FakeBucket() }).visitor()('POST', 'director', { passcode: '' })).status, 503);
 });
+
+test('one voice can be published in sections, from several devices, and the newest is heard', async () => {
+  const s = site(), ann = await director(s), bob = await director(s), ranges = r => r.song.guides.map(g => [g.id || '', g.a, g.b]);
+  const section = async (ask, list, more) => {
+    const send = async ext => { const name = crypto.randomUUID() + '.' + ext; await ask('PUT', 'songs/' + SONG + '/' + name, name); return name; }, guides = [];
+    for (const [id, a, b, made, file] of list) guides.push(guide('0:1', file || await send('webm'), { id, a, b, made }));
+    return ask('POST', 'songs/' + SONG, { title: 'T', score: await send('musicxml'), guides, ...more });
+  };
+  const files = () => [...s.env.GUIDES.files.keys()].filter(k => k.startsWith('files/')).length;
+  const one = await (await section(ann, [['a1', 0, 7, 100]])).json();
+  // Another device adds measures without having the first section.
+  const two = await (await section(bob, [['b1', 31, 49, 200]])).json();
+  assert.deepEqual(ranges(two), [['a1', 0, 7], ['b1', 31, 49]]);
+  // A published recording is reused, a partly covered one stays, and its publisher and date do too.
+  const three = await (await section(ann, [['a1', 0, 7, 100, one.song.guides[0].file], ['a2', 3, 4, 300]])).json();
+  assert.deepEqual(ranges(three), [['a1', 0, 7], ['b1', 31, 49], ['a2', 3, 4]]);
+  assert.equal(three.song.guides[0].publishedAt, one.song.guides[0].publishedAt);
+  assert.equal(files(), 4);
+  // Removing the mend brings the old measures back.
+  assert.deepEqual(ranges(await (await section(ann, [['a1', 0, 7, 100, one.song.guides[0].file]], { retired: [{ voiceId: '0:1', id: 'a2' }] })).json()), [['a1', 0, 7], ['b1', 31, 49]]);
+  // A newer recording that covers an old one replaces it, also when the old one is sent again later.
+  await section(bob, [['b2', 0, 9, 400]]);
+  const last = await (await section(ann, [['a1', 0, 7, 100], ['a3', 10, 12, 500]])).json();
+  assert.deepEqual(ranges(last), [['b1', 31, 49], ['b2', 0, 9], ['a3', 10, 12]]);
+  assert.equal((await section(ann, [['x', 0, 1, 600], ['x', 2, 3, 600]])).status, 400);
+  assert.equal((await section(ann, [['x', 0, 1.5, 600]])).status, 400);
+  assert.equal((await section(ann, [['X!', 0, 1, 600]])).status, 400);
+});

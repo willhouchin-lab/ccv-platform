@@ -8,7 +8,7 @@
 //   config/choir.json        the token inside the private choir link
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
 //   manifests/<song>.json    what a published song consists of
-//   files/<song>/<name>      its score and one recording per voice
+//   files/<song>/<name>      its score and the recordings, one or more per voice
 // <song> is the fingerprint of the score, so publishing the same score again updates the same song.
 
 const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir';
@@ -208,21 +208,29 @@ async function upload(request, env, id, name) {
 async function publish(request, env, id, director) {
   const sent = await body(request), key = manifestKey(id);
   const title = text(sent.title, 200), score = fileName(String(sent.score));
-  if (!score.endsWith('.musicxml') || !Array.isArray(sent.guides) || !sent.guides.length || sent.guides.length > 40) throw new Refusal(400, 'There is nothing to publish.');
+  if (!score.endsWith('.musicxml') || !Array.isArray(sent.guides) || !sent.guides.length || sent.guides.length > 200) throw new Refusal(400, 'There is nothing to publish.');
   const now = new Date().toISOString(), guides = sent.guides.map(g => readGuide(g, now, director.name));
   // Lines of the score that the app plays itself. Songs published before this existed leave it out, and the app guesses.
   if (sent.accompaniment !== undefined && !(Array.isArray(sent.accompaniment) && sent.accompaniment.length <= 200)) throw new Refusal(400, 'The accompaniment could not be read.');
   const accompaniment = sent.accompaniment?.map(id => text(id, 60));
-  if (new Set(guides.map(g => g.voiceId)).size !== guides.length) throw new Refusal(400, 'A voice was sent twice.');
-  for (const name of [score, ...guides.map(g => g.file)]) if (!await env.GUIDES.head(fileKey(id, name))) throw new Refusal(409, 'A file did not arrive. Please publish again.');
+  if (new Set(guides.map(sectionKey)).size !== guides.length) throw new Refusal(400, 'A recording was sent twice.');
+  // Sections that were removed on the device that recorded them.
+  const retired = Array.isArray(sent.retired) ? sent.retired.slice(0, 500).filter(r => typeof r?.id === 'string' && r.id).map(sectionKey) : [];
 
-  const stored = await env.GUIDES.get(key), before = stored ? await stored.json() : null;
-  // Voices published earlier, perhaps by someone else, stay unless this publish replaces them.
-  const kept = (before?.guides || []).filter(g => !guides.some(n => n.voiceId === g.voiceId) && !accompaniment?.includes(g.voiceId));
-  const odd = [...guides, ...kept].find(g => Math.abs(g.bpm - guides[0].bpm) > .001);
+  const stored = await env.GUIDES.get(key), before = stored ? await stored.json() : null, earlier = new Map((before?.guides || []).map(g => [sectionKey(g), g]));
+  // A recording that is already published is not sent again, and keeps the name of whoever published it.
+  for (const g of guides) { const old = earlier.get(sectionKey(g)); if (old?.file === g.file) Object.assign(g, { publishedBy: old.publishedBy, publishedAt: old.publishedAt }); }
+  const here = new Set((before?.guides || []).map(g => g.file));
+  for (const name of [score, ...guides.map(g => g.file)]) if (!here.has(name)) if (!await env.GUIDES.head(fileKey(id, name))) throw new Refusal(409, 'A file did not arrive. Please publish again.');
+
+  // What was published earlier, perhaps by someone else, stays wherever nothing newer covers it.
+  const names = new Map(guides.map(g => [g.voiceId, g.label])), sending = new Set(guides.map(sectionKey));
+  const kept = (before?.guides || []).filter(g => !sending.has(sectionKey(g)) && !retired.includes(sectionKey(g)) && !accompaniment?.includes(g.voiceId)).map(g => ({ ...g, label: names.get(g.voiceId) || g.label }));
+  const heard = stillHeard([...kept, ...guides]);
+  const odd = heard.find(g => Math.abs(g.bpm - guides[0].bpm) > .001);
   if (odd) throw new Refusal(409, odd.label + ' is already published at ' + odd.bpm + ' BPM, and these guides are at ' + guides[0].bpm + ' BPM. All voices need the same tempo.');
 
-  const manifest = { id, title, score, guides: [...guides, ...kept], accompaniment, publishedAt: now };
+  const manifest = { id, title, score, guides: heard, accompaniment, publishedAt: now };
   // How loud singers hear the piano part of the score, from 0 to 100. Songs without one leave it out.
   if (sent.piano !== undefined) {
     if (typeof sent.piano !== 'number' || !(sent.piano >= 0 && sent.piano <= 100)) throw new Refusal(400, 'The piano volume could not be read.');
@@ -237,12 +245,31 @@ async function publish(request, env, id, director) {
   return json({ song: manifest, token: await choirToken(env, true) });
 }
 
+// One voice can have several recordings, each of its own measures. Those made before that was possible have no id, and there is one of them per voice.
+const sectionKey = g => g.voiceId + ' ' + (g.id || '');
+
+// Where recordings of a voice share measures, the newest is heard. Those covered completely by newer ones are left out. Oldest first.
+function stillHeard(guides) {
+  const order = guides.map((g, i) => [g, i]).sort(([a, i], [b, j]) => (a.made || 0) - (b.made || 0) || i - j).map(([g]) => g), taken = new Map(), heard = new Set();
+  for (const g of [...order].reverse()) {
+    if (!taken.has(g.voiceId)) taken.set(g.voiceId, new Set());
+    const measures = taken.get(g.voiceId);
+    for (let i = g.a; i <= g.b; i++) if (!measures.has(i)) { measures.add(i); heard.add(g); }
+  }
+  return order.filter(g => heard.has(g));
+}
+
 function readGuide(g, now, publishedBy) {
   const number = (value, low, high) => { if (typeof value !== 'number' || !(value >= low && value <= high)) throw new Refusal(400, 'A guide has details that could not be read.'); return value; };
-  const file = fileName(String(g?.file)), a = number(g.a, 0, 5000);
+  const file = fileName(String(g?.file)), whole = value => { if (!Number.isInteger(value)) throw new Refusal(400, 'A guide has details that could not be read.'); return value; }, a = whole(number(g.a, 0, 5000));
   if (file.endsWith('.musicxml')) throw new Refusal(400, 'A guide has no recording.');
-  const guide = { voiceId: text(g.voiceId, 60), label: text(g.label, 200), file, a, b: number(g.b, a, 5000), bpm: number(g.bpm, 35, 220), leadTime: number(g.leadTime, 0, 600), offset: number(g.offset, -5, 10), publishedBy, publishedAt: now };
+  const guide = { voiceId: text(g.voiceId, 60), label: text(g.label, 200), file, a, b: whole(number(g.b, a, 5000)), bpm: number(g.bpm, 35, 220), leadTime: number(g.leadTime, 0, 600), offset: number(g.offset, -5, 10), publishedBy, publishedAt: now };
   if (g.clapDelay !== undefined) guide.clapDelay = number(g.clapDelay, -5, 5);
+  // Pages opened before sections existed send no time, and their recording counts as made now.
+  guide.made = g.made === undefined ? Date.now() : number(g.made, 0, Date.now() + 86400000);
+  if (g.id !== undefined && g.id !== '') { if (!/^[a-z0-9]{1,40}$/.test(g.id)) throw new Refusal(400, 'A guide has details that could not be read.'); guide.id = g.id; }
+  // The measures as they are numbered in the score, for the list of published songs.
+  if (g.measures !== undefined) guide.measures = text(g.measures, 60);
   return guide;
 }
 
