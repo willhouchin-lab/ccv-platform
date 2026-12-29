@@ -252,6 +252,13 @@ test('assignments are made by directors, seen by singers and go away with their 
   assert.equal((await ask('PUT', 'assignments/' + assignment.id, { ...one, b: 3, measures: 'measures 1–4', note: '' })).status, 200);
   const changed = (await list(ask)).find(x => x.id === assignment.id);
   assert.equal(changed.b, 3); assert.equal(changed.note, ''); assert.equal(changed.createdBy, 'Assistant');
+  // A rehearsal day and the first words are kept, also by a page that does not know about them yet.
+  for (const wrong of ['2027-02-30', 'Tuesday', 5]) assert.equal((await ask('PUT', 'assignments/' + assignment.id, { ...one, rehearsal: wrong })).status, 400);
+  assert.equal((await ask('PUT', 'assignments/' + assignment.id, { ...one, rehearsal: '2027-02-02', starts: ' Merrily ' })).status, 200);
+  await ask('PUT', 'assignments/' + assignment.id, { ...one, note: 'x' });
+  assert.equal((await list(singer)).find(x => x.id === assignment.id).rehearsal, '2027-02-02');
+  await ask('PUT', 'assignments/' + assignment.id, { ...one, rehearsal: '', starts: 'Row' });
+  assert.deepEqual((await list(singer)).filter(x => x.id === assignment.id).map(x => [x.rehearsal, x.starts]), [['', 'Row']]);
   await publish(ask, ['0:1']);
   assert.equal((await list(singer)).length, 3);
   assert.equal((await ask('DELETE', 'assignments/' + assignment.id)).status, 200);
@@ -292,7 +299,7 @@ test('a corrected score stays the same song, and recordings and assignments move
   const stays = await made(4, 9), goes = await made(2, 2), file = song.guides.find(g => g.voiceId === '0:1').file;
   const at = (id, a, b, more) => ({ voiceId: '0:1', id, a, b, measures: 'measures ' + a, leadTime: 3, ...more });
   const moves = { version: SONG, from: null, guides: [{ voiceId: '0:1', id: 'one', pieces: [at('one', 0, 1, { cutOut: true }), at('two', 2, 8, { leadTime: 9, cutIn: true })] }, { voiceId: '1:1', id: 'one', pieces: [] }],
-    assignments: [{ id: stays, a: 3, b: 8, measures: 'moved' }, { id: goes, gone: true }] };
+    assignments: [{ id: stays, a: 3, b: 8, measures: 'moved', starts: 'Gently' }, { id: goes, gone: true }] };
   const again = more => publish(ask, ['1:1'], { id: 'new', a: 3, b: 4, made: 9 }, { version: NEW, order: null, kept: ['0:1 4 1 1'], ...more });
 
   // Without saying where everything went, or starting from another version, nothing changes.
@@ -304,7 +311,7 @@ test('a corrected score stays the same song, and recordings and assignments move
   assert.deepEqual(now.guides.map(g => [g.voiceId, g.id, g.a, g.b, g.leadTime, !!g.cutIn, !!g.cutOut]), [['0:1', 'one', 0, 1, 3, false, true], ['0:1', 'two', 2, 8, 9, true, false], ['1:1', 'new', 3, 4, 3, false, false]]);
   assert.deepEqual(now.guides.slice(0, 2).map(g => g.file), [file, file]);
   assert.equal((await singer('GET', 'songs/' + SONG + '/' + file)).status, 200);
-  assert.deepEqual((await (await singer('GET', 'assignments')).json()).assignments.map(x => [x.id, x.a, x.b]), [[stays, 3, 8]]);
+  assert.deepEqual((await (await singer('GET', 'assignments')).json()).assignments.map(x => [x.id, x.a, x.b, x.starts]), [[stays, 3, 8, 'Gently']]);
   assert.equal((await (await ask('GET', 'songs')).json()).songs.length, 1);
   // The corrected file leads to the same song, also on another device.
   assert.equal((await (await ask('GET', 'songs/' + NEW)).json()).id, SONG);
@@ -374,4 +381,37 @@ test('a corrected score keeps the team\'s copy of the song', async () => {
   assert.equal((await ask('POST', 'drafts/' + SONG, draftOf(await sendDraft(ask, 'musicxml'), [], { rev: 1, version: NEWER, kept: ['0:1 x'] }))).status, 200);
   const { song } = await (await ask('GET', 'drafts/' + NEWER)).json();
   assert.deepEqual([song.id, song.version, song.earlier, song.kept], [SONG, NEWER, [SONG], ['0:1 x']]);
+});
+
+test('setlists are made by directors, and singers see only what is published', async () => {
+  const s = site(), ask = await director(s), { token } = await (await publish(ask, ['0:1'])).json(), singer = s.visitor(), OTHER = 'c'.repeat(64);
+  await singer('POST', 'choir', { token });
+  const list = async who => (await (await who('GET', 'setlists')).json()).setlists, show = { name: ' Spring Concert ', day: '2027-03-14', songs: [SONG] };
+  assert.deepEqual(await list(singer), []);
+  assert.equal((await s.visitor()('GET', 'setlists')).status, 401);
+  for (const [method, path] of [['POST', 'setlists'], ['PUT', 'setlists/x'], ['DELETE', 'setlists/x']]) assert.equal((await singer(method, path, show)).status, 401);
+  for (const wrong of [{ name: ' ' }, { day: '2027-02-30' }, { songs: 'x' }, { songs: undefined }]) assert.equal((await ask('POST', 'setlists', { ...show, ...wrong })).status, 400);
+
+  // A song that only the team has, and one that does not exist.
+  await s.env.GUIDES.put('work/' + OTHER + '.json', JSON.stringify({ id: OTHER, title: 'Not yet', version: OTHER, earlier: [], guides: [], retired: [], setup: {} }));
+  const { setlist } = await (await ask('POST', 'setlists', { ...show, songs: [OTHER, SONG, SONG, 'd'.repeat(64)] })).json();
+  assert.deepEqual([setlist.name, setlist.day, setlist.songs], ['Spring Concert', '2027-03-14', [OTHER, SONG]]);
+  await ask('POST', 'setlists', { ...show, name: 'Later', day: '', songs: [OTHER] });
+  assert.deepEqual(await list(singer), [{ id: setlist.id, name: 'Spring Concert', day: '2027-03-14', songs: [SONG] }]);
+  assert.equal((await list(ask)).length, 2);
+
+  assert.equal((await ask('PUT', 'setlists/' + setlist.id, { ...show, songs: [SONG, OTHER] })).status, 200);
+  assert.equal((await ask('PUT', 'setlists/nothing', show)).status, 404);
+  assert.deepEqual((await list(ask))[0].songs, [SONG, OTHER]);
+  // Deleted for everyone, a song leaves the setlists.
+  await ask('DELETE', 'drafts/' + OTHER);
+  assert.deepEqual((await list(ask)).map(x => x.songs), [[SONG], []]);
+  // Taken away from singers only, it keeps its place.
+  await s.env.GUIDES.put('work/' + SONG + '.json', '{}');
+  await ask('DELETE', 'songs/' + SONG);
+  assert.deepEqual(await list(singer), []);
+  await publish(ask, ['0:1']);
+  assert.equal((await list(singer)).length, 1);
+  assert.equal((await ask('DELETE', 'setlists/' + setlist.id)).status, 200);
+  assert.deepEqual(await list(singer), []);
 });

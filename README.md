@@ -42,7 +42,7 @@ On a device, every version keeps its own recordings, so opening the older file b
 
 ## The team's songs
 
-The studio opens on a list of songs. Songs, Assignments and Choir (link, printed card, team codes) are pages at the top, kept in the browser's history. `lib/songs.js` holds the pages and keeps the open song in step with the choir storage.
+The studio opens on a list of songs. Songs, Assignments, Setlists and Choir (link, printed card, team codes) are pages at the top, kept in the browser's history. `lib/songs.js` holds the pages and keeps the open song in step with the choir storage.
 
 Every signed-in device saves the open song there: the score, the part names, order, tempo and piano volume, and every recording, published or not. Anyone with a code can open the song on another device and go on. Singers cannot reach this copy, and hear only what is published. In the bucket it is `work/<song>.json` with its files under `drafts/<song>/`, apart from the published `manifests/` and `files/`.
 
@@ -88,18 +88,25 @@ With the phone held sideways, the music gets most of the screen: the song, part 
 
 With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
-An assignment is only a song, a first and last measure and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with two buttons, "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet.
+An assignment is only a song, a first and last measure, the first words sung there (`starts`), and perhaps a rehearsal day (`rehearsal`) and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with the buttons "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet. It has a Repeat switch. A whole song says when its recordings stop before the last sung measure.
 
-Three pages and their parts look after what singers get:
+Singers see assignments grouped by rehearsal, the nearest first: "For Next Week (Feb 2nd)". `lib/rehearsals.js` makes the groups and headings. Weeks begin on Sunday. The day after a rehearsal, its assignments leave the singers' list; the studio keeps them under "Past rehearsals", where they can get a new day. Assignments without a day come last, under "For Any Time", and if none has a day there are no headings.
 
-- **Assignments** asks singers to practice some measures of a published song, with an optional note. A song can have several. It works on any device, because the song is read from the choir storage, and it shows which parts are recorded for the chosen measures. Assignments can be changed and removed.
+The singer's music is drawn without chord names, section names and tempo marks (`plainMusic()`), so that the notes can be larger. Words about how to sing, such as "softly", stay.
+
+A setlist is a performance: a name, perhaps a day, and songs in the order they are sung, kept in `config/setlists.json`. While at least one is coming up, "Setlists" is on the singers' first screen, with a button for each performance that opens only its songs. The day after the performance it leaves the singers' screens, and the studio keeps it under "Past performances". Any song of the team can be on a setlist. Singers see a song there once it is published, and a performance once it has such a song. In the code, `lib/setlists.js` is the studio page and `setlist` is the performance that the singer has open, which is also where Back leads from its songs.
+
+Four pages and their parts look after what singers get:
+
+- **Assignments** asks singers to practice some measures of a published song, with an optional rehearsal day and note. A song can have several. It works on any device, because the song is read from the choir storage, and it shows which parts are recorded for the chosen measures. Assignments can be changed and removed.
+- **Setlists** makes performances and puts songs on them. They can be changed and removed. Deleting a song takes it off every setlist, while taking it away from singers keeps its place.
 - **Songs** lists every song of the team, and under More who published each part. It is also where a song is taken away from singers or deleted.
 - **Choir link** has the link to copy or send, the same link as a square (QR) code, and a card to print. The square is drawn in the browser by `lib/qrcode.js`, so the link is not sent to another service. The owner can replace the link here; the old one stops working at once and no songs are removed.
 - **Team codes** (owner only) adds the people who record, each with their own code. A code is shown once and only a scrambled copy is stored. Cancelling it, or making a new one, signs out that person's devices at once.
 
 | | Owner passcode | Personal code |
 | --- | --- | --- |
-| Publish and remove songs, share assignments, see and print the choir link | yes | yes |
+| Publish and remove songs, share assignments and setlists, see and print the choir link | yes | yes |
 | Replace the choir link, add and cancel people | yes | no |
 
 Published songs live in a private Cloudflare R2 bucket, never in this repository. The Cloudflare Pages project needs these settings, separately for Production and Preview:
