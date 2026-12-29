@@ -26,6 +26,12 @@ Each recording on a device keeps the order it was made in, and `SungOrder.place(
 
 Not supported: verses printed as a block of text, small notes for a verse with another rhythm, and nested repeats, which have to be set by hand.
 
+## A refrain is recorded once
+
+Where a part comes back with the same notes, lengths and words, one recording is heard every time. `lib/refrains.js` compares the measures of each part in the sung order. The same printed measures count when at least two in a row are sung again; music that is printed a second time needs four in a row. Capitals and punctuation make no difference. A measure with a recording of its own always plays that one, so recording a refrain again in one verse changes that verse alone. Otherwise the longest recording is used, and of equals the one sung first.
+
+None of this is stored or published. `heard()` works it out from the score and the recordings whenever they play, on singers' phones too. After a correction, a refrain that no longer matches needs its own recording, which the studio says before anything changes, and one that has become the same is filled in by itself. Songs published earlier also gain from it, but only in measures that were silent.
+
 ## Corrected scores
 
 Each score file is known by its fingerprint, so an edited file would be another song. "Replace this score with a corrected version" in Song settings makes it take over instead. Opening a file with the title of a song that is already here asks first whether it is a correction.
