@@ -468,7 +468,7 @@ function mixEnd(message,problem=true){stop();tellMix(message);if(choirView)songE
 // Times are in seconds at original speed. entry: when a voice joins the mix. start: where its first measure sits in its audio.
 const SLICE=.25,MIX_AHEAD=1.5,decodedTakes=new WeakMap();
 /* Pitch and echo, chosen for the whole song (see lib/sound.js). They are kept with the other settings of the song, and singers get them with the song. */
-const ECHO={little:.18,more:.36};let singerTone={},echoRoom=null;
+const ECHO={little:.18,more:.27};let singerTone={},echoRoom=null;
 const toneNow=()=>choirView?singerTone:savedParts(scoreKey)||{};
 // A copy of a recording, closer to the notes of the score. Each is kept until the recording is moved or another strength is chosen.
 async function tunedSound(take,d){const strength=Sound.TUNING[toneNow().tune];if(!strength)return d.buffer;const id=take.v.id+' '+(take.id||''),place=[scoreKey,take.leadTime,take.offset||0,take.r.start,take.r.end,take.b].join(),known=d.tuned.get(id)||{};
