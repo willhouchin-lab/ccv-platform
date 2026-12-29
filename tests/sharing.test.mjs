@@ -250,3 +250,23 @@ test('assignments are made by directors, seen by singers and go away with their 
   await publish(ask, ['0:1']);
   assert.deepEqual(await list(singer), []);
 });
+
+test('when the sung order of a song changes, published recordings and assignments move with it', async () => {
+  const s = site(), ask = await director(s), order = [{ a: 0, b: 3, words: 1, name: 'Verse 1' }, { a: 0, b: 3, words: 2, name: 'Verse 2' }, { a: 4, b: 7, words: 1, name: '' }];
+  const first = (await (await publish(ask, ['0:1'], { id: 'one', made: 1, a: 4, b: 7 })).json()).song;
+  assert.equal('order' in first, false, 'an older page leaves the order out');
+  const assign = async (a, b) => (await (await ask('POST', 'assignments', { song: SONG, a, b, measures: 'measures ' + a, note: '' })).json()).assignment.id, kept = await assign(4, 5), gone = await assign(0, 7);
+  const next = (moves, more = {}) => publish(ask, ['0:1'], { id: 'two', made: 2, a: 4, b: 7 }, { order, moves, ...more });
+  const moves = { from: null, guides: [{ voiceId: '0:1', id: 'one', a: 8, b: 11, measures: 'measures 5–8' }], assignments: [{ id: kept, a: 8, b: 9, measures: 'measures 5–6' }, { id: gone, gone: true }] };
+  assert.equal((await next(undefined)).status, 409, 'the page has to say where everything goes');
+  assert.equal((await next({ ...moves, guides: [] })).status, 409, 'nothing published is forgotten');
+  assert.equal((await next({ ...moves, from: order })).status, 409, 'the page must have seen what is published now');
+  assert.equal((await next(moves, { order: [{ a: 3, b: 0, words: 1, name: '' }] })).status, 400);
+  assert.equal((await (await ask('GET', 'assignments')).json()).assignments.length, 2, 'a refused publish moves nothing');
+  const song = (await (await next(moves)).json()).song;
+  assert.deepEqual(song.order, order);
+  assert.deepEqual(song.guides.map(g => [g.id, g.a, g.b]), [['one', 8, 11], ['two', 4, 7]]);
+  assert.deepEqual((await (await ask('GET', 'assignments')).json()).assignments.map(x => [x.id, x.a, x.b, x.measures]), [[kept, 8, 9, 'measures 5–6']]);
+  assert.equal((await publish(ask, ['0:1'], { id: 'three', made: 3 })).status, 409, 'an older page cannot undo the order');
+  assert.equal((await publish(ask, ['0:1'], { id: 'three', made: 3 }, { order })).status, 200, 'the same order needs no moves');
+});
