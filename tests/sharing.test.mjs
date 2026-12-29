@@ -29,7 +29,7 @@ function site(env = { GUIDES: new FakeBucket(), OWNER_PASSCODE: PASSCODE }) {
     return async (method, path, body, headers = {}) => {
       const reply = await onRequest({ env, request: new Request(SITE + '/api/' + path, { method, headers: { Origin: SITE, Cookie: jar, ...headers }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }) });
       const set = reply.headers.get('Set-Cookie');
-      if (set) { assert.match(set, /HttpOnly; Secure/); jar = [jar, set.split(';')[0]].filter(Boolean).join('; '); }
+      if (set) { assert.match(set, /HttpOnly; Secure/); const [name] = set.split('='); jar = [...jar.split('; ').filter(c => c && !c.startsWith(name + '=')), set.split(';')[0]].join('; '); }
       return reply;
     };
   };
@@ -53,7 +53,7 @@ test('a published song opens through the choir link and nowhere else', async () 
   assert.equal((await singer('POST', 'choir', { token })).status, 200);
   assert.equal((await (await singer('GET', 'songs')).json()).songs[0].title, 'Row Your Boat – é');
   assert.equal((await (await singer('GET', file)).text()), 'content of ' + song.guides[0].file);
-  assert.deepEqual(await (await singer('GET', 'status')).json(), { storage: true, passcode: true, director: false, choir: true });
+  assert.deepEqual(await (await singer('GET', 'status')).json(), { storage: true, passcode: true, director: false, owner: false, name: '', choir: true, oldLink: false });
 });
 
 test('only a director can change anything', async () => {
@@ -113,8 +113,76 @@ test('a part that becomes accompaniment is no longer a recorded guide', async ()
   for (const accompaniment of ['1:1', [5]]) assert.equal((await publish(ask, ['0:1'], {}, { accompaniment })).status, 400);
 });
 
+async function person(s, owner, name) { const made = await (await owner('POST', 'team', { name })).json(), ask = s.visitor(); assert.equal((await ask('POST', 'director', { passcode: made.code.toLowerCase().replaceAll('-', ' ') })).status, 200); return { ask, ...made }; }
+
+test('a person with a personal code can publish and remove songs, but not manage people or the link', async () => {
+  const s = site(), owner = await director(s), sam = await person(s, owner, 'Sam');
+  assert.match(sam.code, /^[2-9A-Z]{4}-[2-9A-Z]{4}-[2-9A-Z]{4}$/);
+  assert.equal((await (await sam.ask('GET', 'status')).json()).name, 'Sam');
+  const { song, token } = await (await publish(sam.ask, ['0:1'])).json();
+  assert.equal(song.guides[0].publishedBy, 'Sam');
+  for (const [verb, path] of [['GET', 'team'], ['POST', 'team'], ['POST', 'team/' + sam.person.id + '/code'], ['DELETE', 'team/' + sam.person.id], ['POST', 'link/replace']]) {
+    assert.equal((await sam.ask(verb, path, verb === 'POST' ? { name: 'x' } : undefined)).status, 403, path);
+    assert.equal((await s.visitor()(verb, path, verb === 'POST' ? { name: 'x' } : undefined)).status, 401, path);
+  }
+  const singer = s.visitor();
+  await singer('POST', 'choir', { token });
+  assert.equal((await (await singer('GET', 'songs/' + SONG)).json()).guides[0].publishedBy, undefined, 'singers are not told who published');
+  assert.equal((await singer('DELETE', 'songs/' + SONG)).status, 401);
+  assert.equal((await sam.ask('DELETE', 'songs/' + SONG)).status, 200);
+});
+
+test('codes are stored scrambled, and cancelling or renewing one works at once', async () => {
+  const s = site(), owner = await director(s), sam = await person(s, owner, 'Sam'), alex = await person(s, owner, 'Alex');
+  const stored = new TextDecoder().decode(s.env.GUIDES.files.get('config/team.json').bytes), listed = await (await owner('GET', 'team')).text();
+  assert.ok(!stored.includes(sam.code) && !stored.includes(sam.code.replaceAll('-', '')) && !listed.includes('hash'));
+  assert.equal((await owner('POST', 'team', { name: 'sam' })).status, 409);
+  const { code } = await (await owner('POST', 'team/' + sam.person.id + '/code')).json();
+  assert.equal((await sam.ask('POST', 'link')).status, 401, 'devices on the old code are signed out');
+  assert.equal((await sam.ask('POST', 'director', { passcode: sam.code })).status, 401);
+  assert.equal((await sam.ask('POST', 'director', { passcode: code })).status, 200);
+  assert.equal((await owner('DELETE', 'team/' + sam.person.id)).status, 200);
+  assert.equal((await sam.ask('POST', 'link')).status, 401);
+  assert.equal((await sam.ask('POST', 'director', { passcode: code })).status, 401);
+  assert.equal((await alex.ask('POST', 'link')).status, 200, 'nobody else is affected');
+  assert.equal((await alex.ask('DELETE', 'director')).status, 200);
+  assert.equal((await alex.ask('POST', 'link')).status, 401, 'signing out works');
+});
+
+test('removing a song deletes its files and leaves other songs alone', async () => {
+  const s = site(), ask = await director(s), { song, token } = await (await publish(ask, ['0:1', '1:1'])).json(), singer = s.visitor(), other = 'b'.repeat(64);
+  await singer('POST', 'choir', { token });
+  s.env.GUIDES.files.set('files/' + other + '/x', { key: 'files/' + other + '/x' });
+  const remove = s.env.GUIDES.delete;
+  s.env.GUIDES.delete = async keys => { if (keys[0].startsWith('files/')) throw Error('storage trouble'); return remove.call(s.env.GUIDES, keys); };
+  assert.equal((await ask('DELETE', 'songs/' + SONG)).status, 500);
+  assert.equal((await (await singer('GET', 'songs')).json()).songs[0].title, 'Row Your Boat – é', 'a failed removal can be tried again');
+  s.env.GUIDES.delete = remove;
+  assert.equal((await ask('DELETE', 'songs/' + SONG)).status, 200);
+  assert.deepEqual((await (await singer('GET', 'songs')).json()).songs, []);
+  assert.equal((await singer('GET', 'songs/' + SONG)).status, 404);
+  assert.equal((await singer('GET', 'songs/' + SONG + '/' + song.guides[0].file)).status, 404);
+  assert.deepEqual([...s.env.GUIDES.files.keys()].filter(k => k.startsWith('files/')), ['files/' + other + '/x']);
+});
+
+test('replacing the choir link shuts out the old one and keeps the songs', async () => {
+  const s = site(), ask = await director(s), { token } = await (await publish(ask, ['0:1'])).json(), singer = s.visitor();
+  await singer('POST', 'choir', { token });
+  const fresh = (await (await ask('POST', 'link/replace')).json()).token;
+  assert.notEqual(fresh, token);
+  assert.equal((await (await ask('POST', 'link')).json()).token, fresh);
+  const refused = await singer('GET', 'songs');
+  assert.equal(refused.status, 401);
+  assert.match((await refused.json()).error, /new one/);
+  assert.equal((await (await singer('GET', 'status')).json()).oldLink, true);
+  assert.equal((await singer('POST', 'choir', { token })).status, 401);
+  assert.equal((await singer('POST', 'choir', { token: fresh })).status, 200);
+  assert.equal((await singer('POST', 'choir', { token })).status, 200, 'an old message does no harm once the phone has the new link');
+  assert.equal((await (await singer('GET', 'songs')).json()).songs.length, 1);
+});
+
 test('missing Cloudflare settings are reported', async () => {
-  assert.deepEqual(await (await site({}).visitor()('GET', 'status')).json(), { storage: false, passcode: false, director: false, choir: false });
+  assert.deepEqual(await (await site({}).visitor()('GET', 'status')).json(), { storage: false, passcode: false, director: false, owner: false, name: '', choir: false, oldLink: false });
   assert.equal((await site({}).visitor()('POST', 'director', { passcode: '' })).status, 503);
   assert.equal((await site({ GUIDES: new FakeBucket() }).visitor()('POST', 'director', { passcode: '' })).status, 503);
 });
