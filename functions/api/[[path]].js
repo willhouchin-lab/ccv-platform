@@ -286,6 +286,11 @@ async function publish(request, env, id, director) {
     if (typeof sent.piano !== 'number' || !(sent.piano >= 0 && sent.piano <= 100)) throw new Refusal(400, 'The piano volume could not be read.');
     manifest.piano = sent.piano;
   }
+  // Pitch and echo, which are added while the recordings play. Without them, singers hear the recordings as they are.
+  for (const [name, choices] of TONE) if (sent[name] !== undefined) {
+    if (!choices.includes(sent[name])) throw new Refusal(400, 'The sound settings could not be read.');
+    if (sent[name] !== 'off') manifest[name] = sent[name];
+  }
   if (version !== id) await env.GUIDES.put(versionKey(version), JSON.stringify({ song: id }));
   const saved = await env.GUIDES.put(key, JSON.stringify(manifest), {
     onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }),
@@ -297,6 +302,7 @@ async function publish(request, env, id, director) {
   return json({ song: manifest, token: await choirToken(env, true) });
 }
 
+const TONE = [['tune', ['off', 'gentle', 'close']], ['echo', ['off', 'little', 'more']]];
 const versionOf = song => song.version || song.id;
 function readOrder(sent) {
   if (sent === undefined || sent === null) return null;
@@ -434,7 +440,7 @@ async function saveTeamSong(request, env, id, director) {
 }
 const when = value => { if (typeof value !== 'number' || !(value >= 0 && value <= 1e14)) throw new Refusal(400, 'The song could not be read.'); return value; };
 
-// Which lines are accompaniment, what the parts are called, the sung order, the tempo and the piano volume. at says when somebody last changed them.
+// Which lines are accompaniment, what the parts are called, the sung order, the tempo, the piano volume, and the pitch and echo. at says when somebody last changed them.
 function readSetup(sent) {
   if (!sent || typeof sent !== 'object') return {};
   const setup = { at: when(sent.at ?? 0) };
@@ -442,6 +448,7 @@ function readSetup(sent) {
   if (sent.names && typeof sent.names === 'object') setup.names = Object.fromEntries(Object.entries(sent.names).slice(0, 200).filter(([k]) => k.length <= 60 && k !== '__proto__').map(([k, v]) => [k, text(v, 200)]));
   if (sent.order !== undefined) setup.order = readOrder(sent.order);
   for (const [name, low, high] of [['bpm', 35, 220], ['piano', 0, 100]]) if (typeof sent[name] === 'number' && sent[name] >= low && sent[name] <= high) setup[name] = sent[name];
+  for (const [name, choices] of TONE) if (choices.includes(sent[name])) setup[name] = sent[name];
   return setup;
 }
 
@@ -472,7 +479,8 @@ function difference(song, live) {
     changed: song.version !== versionOf(live) || live.guides.some(g => gone.has(sectionKey(g)) || playing.has(g.voiceId) || names[g.voiceId] && !g.label.replace(' · ', ', ').startsWith(names[g.voiceId]))
       || mine.some(g => { const p = there.get(sectionKey(g)); return p && Math.abs(p.offset - g.offset) > .0005; })
       || song.setup.order !== undefined && JSON.stringify(song.setup.order) !== JSON.stringify(live.order ?? null)
-      || song.setup.piano !== undefined && song.setup.piano !== (live.piano ?? 60),
+      || song.setup.piano !== undefined && song.setup.piano !== (live.piano ?? 60)
+      || TONE.some(([name]) => song.setup[name] !== undefined && song.setup[name] !== (live[name] || 'off')),
   };
 }
 

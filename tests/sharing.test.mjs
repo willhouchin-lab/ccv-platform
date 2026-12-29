@@ -103,6 +103,19 @@ test('the piano volume travels with the song', async () => {
   for (const piano of [101, -1, 'loud', null]) assert.equal((await publish(ask, ['0:1'], {}, { piano })).status, 400);
 });
 
+test('pitch and echo travel with the song, and off is the same as nothing', async () => {
+  const s = site(), ask = await director(s);
+  const { song } = await (await publish(ask, ['0:1'], {}, { tune: 'gentle', echo: 'off' })).json();
+  assert.equal(song.tune, 'gentle'); assert.equal(song.echo, undefined);
+  assert.equal((await (await ask('GET', 'songs/' + SONG)).json()).tune, 'gentle');
+  for (const tone of [{ tune: 'robot' }, { echo: 5 }, { echo: null }]) assert.equal((await publish(ask, ['0:1'], {}, tone)).status, 400);
+  const draft = async setup => { const { song } = await (await ask('GET', 'drafts/' + SONG)).json(); const reply = await ask('POST', 'drafts/' + SONG, draftOf(await sendDraft(ask, 'musicxml'), [], { setup, rev: song?.rev || 0 })); assert.equal(reply.status, 200); return (await reply.json()).song.setup; };
+  assert.deepEqual(await draft({ at: 1, tune: 'close', echo: 'loud' }), { at: 1, tune: 'close' });
+  assert.equal((await (await ask('GET', 'drafts')).json()).songs[0].changed, true);
+  await draft({ at: 2, tune: 'gentle', echo: 'off' });
+  assert.equal((await (await ask('GET', 'drafts')).json()).songs[0].changed, false);
+});
+
 test('a part that becomes accompaniment is no longer a recorded guide', async () => {
   const s = site(), ask = await director(s);
   assert.equal((await (await publish(ask, ['0:1', '1:1'])).json()).song.accompaniment, undefined);
