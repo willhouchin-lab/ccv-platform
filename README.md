@@ -56,6 +56,8 @@ A singer can start anywhere. The music can be swiped, a note tapped, or the thin
 
 "Music" and "Words" switch between the notes and a page with only the words, where the line being sung lights up and three dots stand for a bar or more without words. Scrolling the words or tapping a line chooses where to start. The choice is kept on the phone, and the switch is not shown for a song without words.
 
+With the phone held sideways, the music gets most of the screen: the song, part and verse share one thin row, and the large line of words is left out, because the same words are under the notes.
+
 With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
 An assignment is only a song, a first and last measure and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with two buttons, "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet.
