@@ -7,7 +7,7 @@
 // What is stored in the bucket:
 //   config/choir.json        the token inside the private choir link
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
-//   config/assignments.json  what singers are asked to practice: a song, a range of measures and a note
+//   config/assignments.json  what singers are asked to practice: a song, a range of measures, and perhaps a rehearsal day and a note
 //   manifests/<song>.json    what a published song consists of
 //   versions/<score>.json    which song a corrected score belongs to
 //   files/<song>/<name>      its score and the recordings, one or more per voice
@@ -287,7 +287,7 @@ async function publish(request, env, id, director) {
     customMetadata: { title: encodeURIComponent(title), publishedAt: now },
   });
   if (!saved) throw new Refusal(409, 'Someone else published this song at the same moment. Please publish again.');
-  if (moves?.assignments.size) await changeAssignments(env, list => list.flatMap(x => { const to = x.song === id && moves.assignments.get(x.id); return !to ? [x] : to.gone ? [] : [{ ...x, a: to.a, b: to.b, measures: to.measures }]; }));
+  if (moves?.assignments.size) await changeAssignments(env, list => list.flatMap(x => { const to = x.song === id && moves.assignments.get(x.id); return !to ? [x] : to.gone ? [] : [{ ...x, a: to.a, b: to.b, measures: to.measures, starts: to.starts }]; }));
   try { await removeReplaced(env, manifest, before); } catch (e) { console.error(e); } // The song is already published; leftovers go next time.
   return json({ song: manifest, token: await choirToken(env, true) });
 }
@@ -314,7 +314,7 @@ function readMoves(sent, before) {
       return { ...place(p), voiceId: text(p.voiceId, 60), id: p.id || undefined, leadTime: p.leadTime, ...(p.cutIn === true ? { cutIn: true } : {}), ...(p.cutOut === true ? { cutOut: true } : {}) };
     });
   };
-  const guides = new Map(sent.guides.map(m => [sectionKey(m), pieces(m)])), assignments = new Map(sent.assignments.map(m => [String(m.id), place(m)]));
+  const guides = new Map(sent.guides.map(m => [sectionKey(m), pieces(m)])), assignments = new Map(sent.assignments.map(m => { const to = place(m); return [String(m.id), to.gone ? to : { ...to, starts: firstWords(m.starts) }]; }));
   if (before.guides.some(g => !guides.has(sectionKey(g)))) throw new Refusal(409, 'Someone else published this song at the same moment. Please publish again.');
   return { guides, assignments };
 }
@@ -482,7 +482,7 @@ async function deleteTeamSong(env, id) {
   return json({ ok: true });
 }
 
-/* Assignments. Each is a song, its first and last measure (counted from 0) and perhaps a note. It holds no audio, so it always plays what is published now. */
+/* Assignments. Each is a song, its first and last measure (counted from 0), the first words sung there, and perhaps a rehearsal day (2027-02-02) and a note. It holds no audio, so it always plays what is published now. */
 
 async function assignments(env) {
   const stored = await env.GUIDES.get('config/assignments.json');
@@ -503,12 +503,22 @@ async function listAssignments(env, director) {
   return json({ assignments: list.filter(x => titles.has(x.song)).reverse().map(({ createdBy, ...x }) => ({ ...x, title: titles.get(x.song), ...(director ? { createdBy } : {}) })) });
 }
 
+const firstWords = value => typeof value === 'string' ? value.trim().slice(0, 80) : '';
+function rehearsalDay(value) {
+  if (!value) return '';
+  const day = /^2\d{3}-\d\d-\d\d$/.test(value) ? new Date(value + 'T00:00:00Z') : null;
+  if (!day || isNaN(day) || day.toISOString().slice(0, 10) !== value) throw new Refusal(400, 'The rehearsal day could not be read.');
+  return value;
+}
+
 async function saveAssignment(request, env, director, id) {
   const sent = await body(request), measure = value => { if (!Number.isInteger(value) || value < 0 || value > 5000) throw new Refusal(400, 'The measures could not be read.'); return value; };
   const a = measure(sent.a), b = measure(sent.b), note = typeof sent.note === 'string' ? sent.note.trim().slice(0, 200) : '';
   if (b < a) throw new Refusal(400, 'The last measure comes before the first.');
   // The measures as they are numbered in the score.
-  const details = { song: songId(String(sent.song)), a, b, measures: text(sent.measures, MEASURES_LENGTH), note };
+  const details = { song: songId(String(sent.song)), a, b, measures: text(sent.measures, MEASURES_LENGTH), starts: firstWords(sent.starts), note };
+  // A page that was opened before rehearsals existed does not send one. Changing an assignment there keeps the day it has.
+  if (sent.rehearsal !== undefined) details.rehearsal = rehearsalDay(sent.rehearsal);
   if (!await env.GUIDES.head(manifestKey(details.song))) throw new Refusal(404, 'This song is no longer published.');
   const made = { id: hex(crypto.getRandomValues(new Uint8Array(8))), createdBy: director.name, createdAt: new Date().toISOString() };
   const list = await changeAssignments(env, list => {

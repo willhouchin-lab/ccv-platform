@@ -80,11 +80,15 @@ With the phone held sideways, the music gets most of the screen: the song, part 
 
 With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
-An assignment is only a song, a first and last measure and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with two buttons, "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet.
+An assignment is only a song, a first and last measure, the first words sung there (`starts`), and perhaps a rehearsal day (`rehearsal`) and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with two buttons, "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet. It has a Repeat switch. A whole song says when its recordings stop before the last sung measure.
+
+Singers see assignments grouped by rehearsal, the nearest first: "For Next Week (Feb 2nd)". `lib/rehearsals.js` makes the groups and headings. Weeks begin on Sunday. The day after a rehearsal, its assignments leave the singers' list; the studio keeps them under "Past rehearsals", where they can get a new day. Assignments without a day come last, under "For Any Time", and if none has a day there are no headings.
+
+The singer's music is drawn without chord names, section names and tempo marks (`plainMusic()`), so that the notes can be larger. Words about how to sing, such as "softly", stay.
 
 Three pages and their parts look after what singers get:
 
-- **Assignments** asks singers to practice some measures of a published song, with an optional note. A song can have several. It works on any device, because the song is read from the choir storage, and it shows which parts are recorded for the chosen measures. Assignments can be changed and removed.
+- **Assignments** asks singers to practice some measures of a published song, with an optional rehearsal day and note. A song can have several. It works on any device, because the song is read from the choir storage, and it shows which parts are recorded for the chosen measures. Assignments can be changed and removed.
 - **Songs** lists every song of the team, and under More who published each part. It is also where a song is taken away from singers or deleted.
 - **Choir link** has the link to copy or send, the same link as a square (QR) code, and a card to print. The square is drawn in the browser by `lib/qrcode.js`, so the link is not sent to another service. The owner can replace the link here; the old one stops working at once and no songs are removed.
 - **Team codes** (owner only) adds the people who record, each with their own code. A code is shown once and only a scrambled copy is stored. Cancelling it, or making a new one, signs out that person's devices at once.
