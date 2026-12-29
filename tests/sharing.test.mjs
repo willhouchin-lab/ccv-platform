@@ -239,6 +239,13 @@ test('assignments are made by directors, seen by singers and go away with their 
   assert.equal((await ask('PUT', 'assignments/' + assignment.id, { ...one, b: 3, measures: 'measures 1–4', note: '' })).status, 200);
   const changed = (await list(ask)).find(x => x.id === assignment.id);
   assert.equal(changed.b, 3); assert.equal(changed.note, ''); assert.equal(changed.createdBy, 'Assistant');
+  // A rehearsal day and the first words are kept, also by a page that does not know about them yet.
+  for (const wrong of ['2027-02-30', 'Tuesday', 5]) assert.equal((await ask('PUT', 'assignments/' + assignment.id, { ...one, rehearsal: wrong })).status, 400);
+  assert.equal((await ask('PUT', 'assignments/' + assignment.id, { ...one, rehearsal: '2027-02-02', starts: ' Merrily ' })).status, 200);
+  await ask('PUT', 'assignments/' + assignment.id, { ...one, note: 'x' });
+  assert.equal((await list(singer)).find(x => x.id === assignment.id).rehearsal, '2027-02-02');
+  await ask('PUT', 'assignments/' + assignment.id, { ...one, rehearsal: '', starts: 'Row' });
+  assert.deepEqual((await list(singer)).filter(x => x.id === assignment.id).map(x => [x.rehearsal, x.starts]), [['', 'Row']]);
   await publish(ask, ['0:1']);
   assert.equal((await list(singer)).length, 3);
   assert.equal((await ask('DELETE', 'assignments/' + assignment.id)).status, 200);
@@ -279,7 +286,7 @@ test('a corrected score stays the same song, and recordings and assignments move
   const stays = await made(4, 9), goes = await made(2, 2), file = song.guides.find(g => g.voiceId === '0:1').file;
   const at = (id, a, b, more) => ({ voiceId: '0:1', id, a, b, measures: 'measures ' + a, leadTime: 3, ...more });
   const moves = { version: SONG, from: null, guides: [{ voiceId: '0:1', id: 'one', pieces: [at('one', 0, 1, { cutOut: true }), at('two', 2, 8, { leadTime: 9, cutIn: true })] }, { voiceId: '1:1', id: 'one', pieces: [] }],
-    assignments: [{ id: stays, a: 3, b: 8, measures: 'moved' }, { id: goes, gone: true }] };
+    assignments: [{ id: stays, a: 3, b: 8, measures: 'moved', starts: 'Gently' }, { id: goes, gone: true }] };
   const again = more => publish(ask, ['1:1'], { id: 'new', a: 3, b: 4, made: 9 }, { version: NEW, order: null, kept: ['0:1 4 1 1'], ...more });
 
   // Without saying where everything went, or starting from another version, nothing changes.
@@ -291,7 +298,7 @@ test('a corrected score stays the same song, and recordings and assignments move
   assert.deepEqual(now.guides.map(g => [g.voiceId, g.id, g.a, g.b, g.leadTime, !!g.cutIn, !!g.cutOut]), [['0:1', 'one', 0, 1, 3, false, true], ['0:1', 'two', 2, 8, 9, true, false], ['1:1', 'new', 3, 4, 3, false, false]]);
   assert.deepEqual(now.guides.slice(0, 2).map(g => g.file), [file, file]);
   assert.equal((await singer('GET', 'songs/' + SONG + '/' + file)).status, 200);
-  assert.deepEqual((await (await singer('GET', 'assignments')).json()).assignments.map(x => [x.id, x.a, x.b]), [[stays, 3, 8]]);
+  assert.deepEqual((await (await singer('GET', 'assignments')).json()).assignments.map(x => [x.id, x.a, x.b, x.starts]), [[stays, 3, 8, 'Gently']]);
   assert.equal((await (await ask('GET', 'songs')).json()).songs.length, 1);
   // The corrected file leads to the same song, also on another device.
   assert.equal((await (await ask('GET', 'songs/' + NEW)).json()).id, SONG);
