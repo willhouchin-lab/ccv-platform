@@ -67,9 +67,11 @@ async function route(request, env) {
     if (at('GET', 'drafts')) return json({ songs: await listTeamSongs(env) });
     if (at('GET', 'drafts', null)) {
       const { song } = await teamSong(env, songId(path[1])), live = song && await env.GUIDES.get(manifestKey(song.id));
-      return json({ song, publishedAt: live ? (await live.json()).publishedAt : '' });
+      const { publishedAt = '', title = '' } = live ? await live.json() : {};
+      return json({ song, publishedAt, publishedTitle: title });
     }
     if (at('GET', 'drafts', null, null)) return download(env, draftKey(songId(path[1]), fileName(path[2])));
+    if (at('PUT', 'drafts', null, 'title')) return renameSong(request, env, songId(path[1]));
     if (at('PUT', 'drafts', null, null)) return upload(request, env, draftKey(songId(path[1]), fileName(path[2])));
     if (at('POST', 'drafts', null)) return saveTeamSong(request, env, songId(path[1]), director);
     if (at('DELETE', 'drafts', null)) return deleteTeamSong(env, songId(path[1]));
@@ -97,8 +99,8 @@ async function route(request, env) {
     const found = await env.GUIDES.get(manifestKey(songId(path[1]))) || await correctedSong(env, path[1]);
     if (!found) throw new Refusal(404, 'This song is no longer published.');
     const song = await found.json();
-    // Who published a guide is for the people who record, not for singers.
-    if (!director) for (const g of song.guides) delete g.publishedBy;
+    // Who published a guide and what the song was called before are for the people who record, not for singers.
+    if (!director) { delete song.formerly; for (const g of song.guides) delete g.publishedBy; }
     return json(song);
   }
   if (at('GET', 'songs', null, null)) return download(env, fileKey(songId(path[1]), fileName(path[2])));
@@ -240,7 +242,8 @@ async function upload(request, env, key) {
 // Runs after every file has arrived. Singers see the previous version until the manifest is replaced in one step.
 async function publish(request, env, id, director) {
   const sent = await body(request), key = manifestKey(id);
-  const title = text(sent.title, 200), score = fileName(String(sent.score));
+  // A name that somebody gave the song also holds if this page has not heard of it yet.
+  const title = (await teamSong(env, id)).song?.setup?.title || text(sent.title, 200), score = fileName(String(sent.score));
   if (!score.endsWith('.musicxml') || !Array.isArray(sent.guides) || !sent.guides.length || sent.guides.length > 200) throw new Refusal(400, 'There is nothing to publish.');
   // The order the printed measures are sung in. Songs published before this existed leave it out and run straight through.
   const order = readOrder(sent.order);
@@ -281,6 +284,7 @@ async function publish(request, env, id, director) {
   const older = [...new Set([...(before?.earlier || []), ...(before ? [current] : [])])].filter(x => x !== version);
   if (older.length) manifest.earlier = older;
   if (sent.kept?.length) manifest.kept = sent.kept;
+  Object.assign(manifest, formerNames(before, title));
   // How loud singers hear the piano part of the score, from 0 to 100. Songs without one leave it out.
   if (sent.piano !== undefined) {
     if (typeof sent.piano !== 'number' || !(sent.piano >= 0 && sent.piano <= 100)) throw new Refusal(400, 'The piano volume could not be read.');
@@ -420,7 +424,10 @@ async function teamSong(env, id) {
 async function saveTeamSong(request, env, id, director) {
   const sent = await body(request), stored = await env.GUIDES.get(workKey(id)), before = stored ? await stored.json() : null, now = new Date().toISOString();
   if ((sent.rev ?? 0) !== (before?.rev ?? 0)) throw new Refusal(409, 'This song changed at the same moment. Please try again.');
-  const title = text(sent.title, 200), score = fileName(String(sent.score)), version = songId(String(sent.version));
+  const score = fileName(String(sent.score)), version = songId(String(sent.version)), setup = readSetup(sent.setup);
+  // Pages opened before songs could be renamed do not send the name that somebody gave this one.
+  if (!setup.title && before?.setup.title) setup.title = before.setup.title;
+  const title = setup.title || text(sent.title, 200);
   if (!score.endsWith('.musicxml') || !Array.isArray(sent.guides) || sent.guides.length > 500) throw new Refusal(400, 'The song could not be read.');
   const known = new Map((before?.guides || []).map(g => [sectionKey(g), g]));
   const guides = sent.guides.map(g => {
@@ -435,7 +442,7 @@ async function saveTeamSong(request, env, id, director) {
   const keptMeasures = Array.isArray(sent.kept) ? sent.kept.filter(x => typeof x === 'string' && x.length <= 100).slice(0, 5000) : [];
   const parts = (Array.isArray(sent.parts) ? sent.parts : []).slice(0, 60).map(p => ({ name: text(p?.name, 60), done: when(p.done), of: when(p.of) }));
   const earlier = [...new Set([...(before?.earlier || []), ...(before ? [before.version] : [])])].filter(x => x !== version);
-  const song = { id, rev: (before?.rev ?? 0) + 1, title, score, version, earlier, kept: keptMeasures, guides, retired, setup: readSetup(sent.setup), parts, addedBy: before?.addedBy || director.name, addedAt: before?.addedAt || now, updatedAt: now };
+  const song = { id, rev: (before?.rev ?? 0) + 1, title, score, version, earlier, kept: keptMeasures, guides, retired, setup, parts, ...formerNames(before, title, sent.printedTitle), addedBy: before?.addedBy || director.name, addedAt: before?.addedAt || now, updatedAt: now };
   if (version !== id) await env.GUIDES.put(versionKey(version), JSON.stringify({ song: id }));
   if (!await env.GUIDES.put(workKey(id), JSON.stringify(song), { onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }) })) throw new Refusal(409, 'This song changed at the same moment. Please try again.');
   try { await removeReplaced(env, song, before, draftKey); } catch (e) { console.error(e); } // Leftovers go next time.
@@ -443,16 +450,41 @@ async function saveTeamSong(request, env, id, director) {
 }
 const when = value => { if (typeof value !== 'number' || !(value >= 0 && value <= 1e14)) throw new Refusal(400, 'The song could not be read.'); return value; };
 
-// Which lines are accompaniment, what the parts are called, the sung order, the tempo, the piano volume, and the pitch and echo. at says when somebody last changed them.
+// Which lines are accompaniment, what the parts are called, the name that somebody gave the song, the sung order, the tempo, the piano volume, and the pitch and echo. at says when somebody last changed them.
 function readSetup(sent) {
   if (!sent || typeof sent !== 'object') return {};
   const setup = { at: when(sent.at ?? 0) };
   if (Array.isArray(sent.play)) setup.play = sent.play.slice(0, 200).map(x => text(x, 60));
   if (sent.names && typeof sent.names === 'object') setup.names = Object.fromEntries(Object.entries(sent.names).slice(0, 200).filter(([k]) => k.length <= 60 && k !== '__proto__').map(([k, v]) => [k, text(v, 200)]));
   if (sent.order !== undefined) setup.order = readOrder(sent.order);
+  if (sent.title !== undefined) setup.title = text(sent.title, 200);
   for (const [name, low, high] of [['bpm', 35, 220], ['piano', 0, 100]]) if (typeof sent[name] === 'number' && sent[name] >= low && sent[name] <= high) setup[name] = sent[name];
   for (const [name, choices] of TONE) if (choices.includes(sent[name])) setup[name] = sent[name];
   return setup;
+}
+
+// Earlier names of a song. A corrected score often still has the old name in it, and is recognized by these.
+function formerNames(before, title, own) {
+  const names = [...new Set([...(typeof own === 'string' && own.trim() ? [own.trim().slice(0, 200)] : []), ...(before?.formerly || []), ...(before ? [before.title] : [])])].filter(x => x !== title).slice(-20);
+  return names.length ? { formerly: names } : {};
+}
+
+// Gives a song another name, for the team and for singers at once. Nothing else that singers have changes, so this needs no publishing.
+async function renameSong(request, env, asked) {
+  const title = text((await body(request)).title, 200), id = (await teamSong(env, asked)).song?.id || (await (await correctedSong(env, asked))?.json())?.id || asked;
+  const rename = async (key, change) => {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const stored = await env.GUIDES.get(key); if (!stored) return null;
+      const before = await stored.json(), { formerly, ...rest } = before, song = { ...rest, title, ...formerNames(before, title), ...change(before) };
+      if (await env.GUIDES.put(key, JSON.stringify(song), { onlyIf: new Headers({ 'If-Match': stored.httpEtag }), ...(stored.customMetadata ? { customMetadata: { ...stored.customMetadata, title: encodeURIComponent(title) } } : {}) })) return song;
+    }
+    throw new Refusal(409, 'This song changed at the same moment. Please try again.');
+  };
+  // The name is one of the settings, and devices take over the newest ones.
+  const song = await rename(workKey(id), before => ({ rev: before.rev + 1, setup: { ...before.setup, title, at: Math.max(Date.now(), (before.setup.at || 0) + 1) }, updatedAt: new Date().toISOString() }));
+  const live = await rename(manifestKey(id), () => ({}));
+  if (!song && !live) throw new Refusal(404, 'Somebody has just deleted this song.');
+  return json({ title, published: !!live });
 }
 
 // Every song of the team, with what is recorded of it and whether singers have all of that.
@@ -468,8 +500,8 @@ async function listTeamSongs(env) {
   };
   const [work, live] = await Promise.all([read('work/'), read('manifests/')]), published = new Map(live.map(s => [s.id, s])), saved = new Set(work.map(s => s.id));
   return [
-    ...work.map(s => { const p = published.get(s.id); return { id: s.id, title: s.title, version: s.version, earlier: s.earlier, parts: s.parts, addedBy: s.addedBy, updatedAt: s.updatedAt, publishedAt: p?.publishedAt || '', ...difference(s, p) }; }),
-    ...live.filter(s => !saved.has(s.id)).map(s => ({ id: s.id, title: s.title, version: versionOf(s), earlier: s.earlier || [], publishedAt: s.publishedAt, updatedAt: s.publishedAt, unsaved: true, fresh: 0, changed: false })),
+    ...work.map(s => { const p = published.get(s.id); return { id: s.id, title: s.title, formerly: [...(s.formerly || []), ...(p?.formerly || [])], version: s.version, earlier: s.earlier, parts: s.parts, addedBy: s.addedBy, updatedAt: s.updatedAt, publishedAt: p?.publishedAt || '', ...difference(s, p) }; }),
+    ...live.filter(s => !saved.has(s.id)).map(s => ({ id: s.id, title: s.title, formerly: s.formerly || [], version: versionOf(s), earlier: s.earlier || [], publishedAt: s.publishedAt, updatedAt: s.publishedAt, unsaved: true, fresh: 0, changed: false })),
   ].sort((a, b) => a.title.localeCompare(b.title));
 }
 // fresh: how many recordings singers do not have yet. changed: something else is different, such as the timing or the score.
@@ -481,6 +513,7 @@ function difference(song, live) {
     fresh: mine.filter(g => !there.has(sectionKey(g))).length,
     changed: song.version !== versionOf(live) || live.guides.some(g => gone.has(sectionKey(g)) || playing.has(g.voiceId) || names[g.voiceId] && !g.label.replace(' · ', ', ').startsWith(names[g.voiceId]))
       || mine.some(g => { const p = there.get(sectionKey(g)); return p && (Math.abs(p.offset - g.offset) > .0005 || (p.line || '') !== (g.line || '')); })
+      || song.setup.title !== undefined && song.setup.title !== live.title
       || song.setup.order !== undefined && JSON.stringify(song.setup.order) !== JSON.stringify(live.order ?? null)
       || song.setup.piano !== undefined && song.setup.piano !== (live.piano ?? 60)
       || TONE.some(([name]) => song.setup[name] !== undefined && song.setup[name] !== (live[name] || 'off')),
