@@ -26,7 +26,18 @@ The sounds in `sounds/piano/` are named by MIDI note number, one for every three
 
 ## Sharing with singers
 
-A director unlocks "Publish for singers" with the passcode and publishes the open score with every guide recorded on that device. The app then shows the private choir link. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part. With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing a voice again replaces that voice and deletes its old recording; other published voices stay. All voices of a song must share one tempo.
+A director unlocks "Publish for singers" with the owner passcode or a personal code, and publishes the open score with every guide recorded on that device. The "Choir link" window has the private link. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part. With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing a voice again replaces that voice and deletes its old recording; other published voices stay. All voices of a song must share one tempo.
+
+Three windows open from the publishing section:
+
+- **Published songs** lists every song, with who published each part. Removing one deletes its published files for good; recordings on the device that made them stay.
+- **Choir link** has the link to copy or send, the same link as a square (QR) code, and a card to print. The square is drawn in the browser by `lib/qrcode.js`, so the link is not sent to another service. The owner can replace the link here; the old one stops working at once and no songs are removed.
+- **Team codes** (owner only) adds the people who record, each with their own code. A code is shown once and only a scrambled copy is stored. Cancelling it, or making a new one, signs out that person's devices at once.
+
+| | Owner passcode | Personal code |
+| --- | --- | --- |
+| Publish and remove songs, see and print the choir link | yes | yes |
+| Replace the choir link, add and cancel people | yes | no |
 
 Published songs live in a private Cloudflare R2 bucket, never in this repository. The Cloudflare Pages project needs these settings, separately for Production and Preview:
 
@@ -35,6 +46,6 @@ Published songs live in a private Cloudflare R2 bucket, never in this repository
 | R2 binding `GUIDES` | `ccv-guides` | `ccv-guides-test` |
 | Secret `OWNER_PASSCODE` | the real owner passcode | a different, throwaway one |
 
-Previews are public, so publish only test takes there. Personal codes for each person who records, removing a song, replacing the link and the printable card are not built yet.
+Previews are public, so publish only test takes there.
 
 Run the server checks with `node --test tests/sharing.test.mjs`. To try sharing locally, run `npx wrangler pages dev . --r2 GUIDES --binding OWNER_PASSCODE=...` in this folder.
