@@ -270,3 +270,34 @@ test('when the sung order of a song changes, published recordings and assignment
   assert.equal((await publish(ask, ['0:1'], { id: 'three', made: 3 })).status, 409, 'an older page cannot undo the order');
   assert.equal((await publish(ask, ['0:1'], { id: 'three', made: 3 }, { order })).status, 200, 'the same order needs no moves');
 });
+
+test('a corrected score stays the same song, and recordings and assignments move with it', async () => {
+  const s = site(), ask = await director(s), NEW = 'c'.repeat(64), { song, token } = await (await publish(ask, ['0:1', '1:1'], { id: 'one', a: 0, b: 9, made: 5 })).json(), singer = s.visitor();
+  assert.equal(song.version, SONG);
+  await singer('POST', 'choir', { token });
+  const made = async (a, b) => (await (await ask('POST', 'assignments', { song: SONG, a, b, measures: 'measures', note: '' })).json()).assignment.id;
+  const stays = await made(4, 9), goes = await made(2, 2), file = song.guides.find(g => g.voiceId === '0:1').file;
+  const at = (id, a, b, more) => ({ voiceId: '0:1', id, a, b, measures: 'measures ' + a, leadTime: 3, ...more });
+  const moves = { version: SONG, from: null, guides: [{ voiceId: '0:1', id: 'one', pieces: [at('one', 0, 1, { cutOut: true }), at('two', 2, 8, { leadTime: 9, cutIn: true })] }, { voiceId: '1:1', id: 'one', pieces: [] }],
+    assignments: [{ id: stays, a: 3, b: 8, measures: 'moved' }, { id: goes, gone: true }] };
+  const again = more => publish(ask, ['1:1'], { id: 'new', a: 3, b: 4, made: 9 }, { version: NEW, order: null, kept: ['0:1 4 1 1'], ...more });
+
+  // Without saying where everything went, or starting from another version, nothing changes.
+  assert.equal((await again()).status, 409);
+  assert.equal((await again({ moves: { ...moves, version: NEW } })).status, 409);
+  assert.equal((await again({ moves })).status, 200);
+  const now = await (await ask('GET', 'songs/' + SONG)).json();
+  assert.equal(now.version, NEW); assert.deepEqual(now.earlier, [SONG]); assert.deepEqual(now.kept, ['0:1 4 1 1']);
+  assert.deepEqual(now.guides.map(g => [g.voiceId, g.id, g.a, g.b, g.leadTime, !!g.cutIn, !!g.cutOut]), [['0:1', 'one', 0, 1, 3, false, true], ['0:1', 'two', 2, 8, 9, true, false], ['1:1', 'new', 3, 4, 3, false, false]]);
+  assert.deepEqual(now.guides.slice(0, 2).map(g => g.file), [file, file]);
+  assert.equal((await singer('GET', 'songs/' + SONG + '/' + file)).status, 200);
+  assert.deepEqual((await (await singer('GET', 'assignments')).json()).assignments.map(x => [x.id, x.a, x.b]), [[stays, 3, 8]]);
+  assert.equal((await (await ask('GET', 'songs')).json()).songs.length, 1);
+  // The corrected file leads to the same song, also on another device.
+  assert.equal((await (await ask('GET', 'songs/' + NEW)).json()).id, SONG);
+  // A page from before corrections would bring the old score back.
+  assert.equal((await publish(ask, ['0:1'])).status, 409);
+  await ask('DELETE', 'songs/' + SONG);
+  assert.equal((await ask('GET', 'songs/' + NEW)).status, 404);
+  assert.deepEqual([...s.env.GUIDES.files.keys()].filter(k => /^(versions|manifests)/.test(k)), []);
+});
