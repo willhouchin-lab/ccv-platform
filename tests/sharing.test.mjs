@@ -214,3 +214,39 @@ test('one voice can be published in sections, from several devices, and the newe
   assert.equal((await section(ann, [['x', 0, 1.5, 600]])).status, 400);
   assert.equal((await section(ann, [['X!', 0, 1, 600]])).status, 400);
 });
+
+test('assignments are made by directors, seen by singers and go away with their song', async () => {
+  const s = site(), ask = await director(s), { token } = await (await publish(ask, ['0:1'])).json(), singer = s.visitor(), stranger = s.visitor();
+  await singer('POST', 'choir', { token });
+  const one = { song: SONG, a: 0, b: 7, measures: 'measures 1–8', note: ' For Tuesday ' }, list = async who => (await (await who('GET', 'assignments')).json()).assignments;
+  assert.deepEqual(await list(singer), []);
+  assert.equal((await stranger('GET', 'assignments')).status, 401);
+  for (const [method, path] of [['POST', 'assignments'], ['PUT', 'assignments/x'], ['DELETE', 'assignments/x']]) assert.equal((await singer(method, path, one)).status, 401);
+
+  const { code } = await (await ask('POST', 'team', { name: 'Assistant' })).json(), helper = s.visitor();
+  await helper('POST', 'director', { passcode: code });
+  const { assignment } = await (await helper('POST', 'assignments', one)).json();
+  // Two at the same moment are both kept.
+  assert.deepEqual((await Promise.all([ask('POST', 'assignments', { ...one, a: 31, b: 49 }), ask('POST', 'assignments', { ...one, a: 8, b: 8 })])).map(r => r.status), [200, 200]);
+  assert.equal((await list(singer)).length, 3);
+  const seen = (await list(singer)).find(x => x.id === assignment.id);
+  assert.equal(seen.title, 'Row Your Boat – é'); assert.equal(seen.note, 'For Tuesday'); assert.equal('createdBy' in seen, false);
+  assert.equal((await list(ask)).find(x => x.id === assignment.id).createdBy, 'Assistant');
+
+  for (const wrong of [{ a: 9 }, { b: 1.5 }, { a: -1 }, { measures: '' }]) assert.equal((await ask('POST', 'assignments', { ...one, ...wrong })).status, 400);
+  assert.equal((await ask('POST', 'assignments', { ...one, song: 'b'.repeat(64) })).status, 404);
+
+  assert.equal((await ask('PUT', 'assignments/' + assignment.id, { ...one, b: 3, measures: 'measures 1–4', note: '' })).status, 200);
+  const changed = (await list(ask)).find(x => x.id === assignment.id);
+  assert.equal(changed.b, 3); assert.equal(changed.note, ''); assert.equal(changed.createdBy, 'Assistant');
+  await publish(ask, ['0:1']);
+  assert.equal((await list(singer)).length, 3);
+  assert.equal((await ask('DELETE', 'assignments/' + assignment.id)).status, 200);
+  assert.equal((await ask('PUT', 'assignments/' + assignment.id, one)).status, 404);
+
+  // Publishing the song again later does not bring old assignments back.
+  await ask('DELETE', 'songs/' + SONG);
+  assert.deepEqual(await list(singer), []);
+  await publish(ask, ['0:1']);
+  assert.deepEqual(await list(singer), []);
+});

@@ -7,13 +7,14 @@
 // What is stored in the bucket:
 //   config/choir.json        the token inside the private choir link
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
+//   config/assignments.json  what singers are asked to practice: a song, a range of measures and a note
 //   manifests/<song>.json    what a published song consists of
 //   files/<song>/<name>      its score and the recordings, one or more per voice
 // <song> is the fingerprint of the score, so publishing the same score again updates the same song.
 
 const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir';
 const DIRECTOR_DAYS = 30, CHOIR_DAYS = 400; // 400 days is the longest a browser will keep a cookie.
-const MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
+const MAX_ASSIGNMENTS = 300, MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
 const LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const SONG_ID = /^[0-9a-f]{64}$/, FILE_NAME = /^[0-9a-f-]{36}\.(musicxml|m4a|webm|ogg)$/;
@@ -62,10 +63,14 @@ async function route(request, env) {
     if (at('PUT', 'songs', null, null)) return upload(request, env, songId(path[1]), fileName(path[2]));
     if (at('POST', 'songs', null)) return publish(request, env, songId(path[1]), director);
     if (at('DELETE', 'songs', null)) return removeSong(env, songId(path[1]));
+    if (at('POST', 'assignments')) return saveAssignment(request, env, director, null);
+    if (at('PUT', 'assignments', null)) return saveAssignment(request, env, director, path[1]);
+    if (at('DELETE', 'assignments', null)) { await changeAssignments(env, list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     throw new Refusal(404, 'Not found.');
   }
   if (!director && !await isChoir(request, env)) throw new Refusal(401, readCookie(request, CHOIR_COOKIE) ? LINK_CHANGED : 'Please open the choir link again.');
-  if (at('GET', 'songs')) return listSongs(env);
+  if (at('GET', 'songs')) return json({ songs: await listSongs(env) });
+  if (at('GET', 'assignments')) return listAssignments(env, director);
   if (at('GET', 'songs', null)) {
     const found = await env.GUIDES.get(manifestKey(songId(path[1])));
     if (!found) throw new Refusal(404, 'This song is no longer published.');
@@ -284,6 +289,8 @@ async function removeSong(env, id) {
     await env.GUIDES.put(key, JSON.stringify(song), { onlyIf: new Headers({ 'If-None-Match': '*' }), customMetadata: stored.customMetadata });
     throw new Refusal(500, 'The song could not be removed. Please try again.');
   }
+  // Its assignments go too. Any left behind by a problem here are not shown, because their song is gone.
+  try { if ((await assignments(env)).list.some(x => x.song === id)) await changeAssignments(env, list => list.filter(x => x.song !== id)); } catch (e) { console.error(e); }
   return json({ ok: true });
 }
 
@@ -311,7 +318,47 @@ async function listSongs(env) {
     if (!page.truncated) break;
     cursor = page.cursor;
   }
-  return json({ songs: songs.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)) });
+  return songs.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
+/* Assignments. Each is a song, its first and last measure (counted from 0) and perhaps a note. It holds no audio, so it always plays what is published now. */
+
+async function assignments(env) {
+  const stored = await env.GUIDES.get('config/assignments.json');
+  return { list: stored ? (await stored.json()).assignments : [], stored };
+}
+// Two people may save at the same moment, so each change is made again on the newest list until it fits.
+async function changeAssignments(env, change) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { list, stored } = await assignments(env), next = change(list);
+    if (await env.GUIDES.put('config/assignments.json', JSON.stringify({ assignments: next }), { onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }) })) return next;
+  }
+  throw new Refusal(409, 'The assignments changed at the same moment. Please try again.');
+}
+
+async function listAssignments(env, director) {
+  const [{ list }, songs] = await Promise.all([assignments(env), listSongs(env)]), titles = new Map(songs.map(s => [s.id, s.title]));
+  // Newest first. Who made an assignment is for the people who record, not for singers.
+  return json({ assignments: list.filter(x => titles.has(x.song)).reverse().map(({ createdBy, ...x }) => ({ ...x, title: titles.get(x.song), ...(director ? { createdBy } : {}) })) });
+}
+
+async function saveAssignment(request, env, director, id) {
+  const sent = await body(request), measure = value => { if (!Number.isInteger(value) || value < 0 || value > 5000) throw new Refusal(400, 'The measures could not be read.'); return value; };
+  const a = measure(sent.a), b = measure(sent.b), note = typeof sent.note === 'string' ? sent.note.trim().slice(0, 200) : '';
+  if (b < a) throw new Refusal(400, 'The last measure comes before the first.');
+  // The measures as they are numbered in the score.
+  const details = { song: songId(String(sent.song)), a, b, measures: text(sent.measures, 60), note };
+  if (!await env.GUIDES.head(manifestKey(details.song))) throw new Refusal(404, 'This song is no longer published.');
+  const made = { id: hex(crypto.getRandomValues(new Uint8Array(8))), createdBy: director.name, createdAt: new Date().toISOString() };
+  const list = await changeAssignments(env, list => {
+    if (!id) {
+      if (list.length >= MAX_ASSIGNMENTS) throw new Refusal(409, 'There are too many assignments. Please remove some that are finished.');
+      return [...list, { ...made, ...details }];
+    }
+    if (!list.some(x => x.id === id)) throw new Refusal(404, 'Someone removed this assignment.');
+    return list.map(x => x.id === id ? { ...x, ...details } : x);
+  });
+  return json({ assignment: list.find(x => x.id === (id || made.id)) });
 }
 
 async function download(env, id, name) {

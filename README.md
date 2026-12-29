@@ -34,15 +34,18 @@ The sounds in `sounds/piano/` are named by MIDI note number, one for every three
 
 A director unlocks "Publish for singers" with the owner passcode or a personal code, and publishes the open score with every guide recorded on that device. The "Choir link" window has the private link. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part. With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
-Three windows open from the publishing section:
+An assignment is only a song, a first and last measure and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with two buttons, "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet.
 
-- **Published songs** lists every song, with who published each part. Removing one deletes its published files for good; recordings on the device that made them stay.
+Four windows open from the publishing section:
+
+- **Assignments** asks singers to practice some measures of a published song, with an optional note. A song can have several. It works on any device, because the song is read from the choir storage, and it shows which parts are recorded for the chosen measures. Assignments can be changed and removed.
+- **Published songs** lists every song, with who published each part. Removing one deletes its published files and its assignments for good; recordings on the device that made them stay.
 - **Choir link** has the link to copy or send, the same link as a square (QR) code, and a card to print. The square is drawn in the browser by `lib/qrcode.js`, so the link is not sent to another service. The owner can replace the link here; the old one stops working at once and no songs are removed.
 - **Team codes** (owner only) adds the people who record, each with their own code. A code is shown once and only a scrambled copy is stored. Cancelling it, or making a new one, signs out that person's devices at once.
 
 | | Owner passcode | Personal code |
 | --- | --- | --- |
-| Publish and remove songs, see and print the choir link | yes | yes |
+| Publish and remove songs, share assignments, see and print the choir link | yes | yes |
 | Replace the choir link, add and cancel people | yes | no |
 
 Published songs live in a private Cloudflare R2 bucket, never in this repository. The Cloudflare Pages project needs these settings, separately for Production and Preview:
