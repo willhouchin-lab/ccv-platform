@@ -301,3 +301,64 @@ test('a corrected score stays the same song, and recordings and assignments move
   assert.equal((await ask('GET', 'songs/' + NEW)).status, 404);
   assert.deepEqual([...s.env.GUIDES.files.keys()].filter(k => /^(versions|manifests)/.test(k)), []);
 });
+
+/* The team's own copy of a song. */
+const recording = (voiceId, file, id, more = {}) => ({ ...guide(voiceId, file), id, made: 1000, changed: 1000, sung: null, ...more });
+const sendDraft = async (ask, ext) => { const name = crypto.randomUUID() + '.' + ext; assert.equal((await ask('PUT', 'drafts/' + SONG + '/' + name, 'content of ' + name)).status, 200); return name; };
+const draftOf = (score, guides, more) => ({ rev: 0, version: SONG, title: 'Row Your Boat', score, guides, retired: [], setup: { at: 5, names: { '0:1': 'Blue part' }, bpm: 90 }, parts: [{ name: 'Blue part', done: 4, of: 8 }], ...more });
+
+test('a saved song reaches the team and nobody else', async () => {
+  const s = site(), ask = await director(s), { person, code } = await (await ask('POST', 'team', { name: 'Sam' })).json();
+  assert.equal(person.name, 'Sam');
+  const saved = await ask('POST', 'drafts/' + SONG, draftOf(await sendDraft(ask, 'musicxml'), [recording('0:1', await sendDraft(ask, 'webm'), 'one')]));
+  assert.equal(saved.status, 200);
+  const { song } = await saved.json(), sam = s.visitor(), { token } = await (await ask('POST', 'link')).json(), singer = s.visitor();
+  await sam('POST', 'director', { passcode: code });
+  assert.equal((await singer('POST', 'choir', { token })).status, 200);
+  for (const path of ['drafts', 'drafts/' + SONG, 'drafts/' + SONG + '/' + song.guides[0].file]) { assert.equal((await singer('GET', path)).status, 401); assert.equal((await sam('GET', path)).status, 200); }
+  assert.equal((await singer('POST', 'drafts/' + SONG, {})).status, 401);
+  assert.equal((await singer('DELETE', 'drafts/' + SONG)).status, 401);
+  assert.deepEqual((await (await singer('GET', 'songs')).json()).songs, [], 'singers do not see it');
+  const listed = (await (await sam('GET', 'drafts')).json()).songs[0];
+  assert.deepEqual([listed.fresh, listed.publishedAt, listed.parts, song.guides[0].by, song.setup.bpm], [1, '', [{ name: 'Blue part', done: 4, of: 8 }], 'owner', 90]);
+});
+
+test('two devices saving at once do not lose each other\'s recordings', async () => {
+  const s = site(), ask = await director(s), score = await sendDraft(ask, 'musicxml'), one = recording('0:1', await sendDraft(ask, 'webm'), 'one'), two = recording('1:1', await sendDraft(ask, 'webm'), 'two');
+  assert.equal((await ask('POST', 'drafts/' + SONG, draftOf(score, [one]))).status, 200);
+  assert.equal((await ask('POST', 'drafts/' + SONG, draftOf(score, [two]))).status, 409, 'it started from nothing, but there is a copy by now');
+  const { song } = await (await ask('GET', 'drafts/' + SONG)).json();
+  assert.equal((await ask('POST', 'drafts/' + SONG, draftOf(score, [...song.guides, two], { rev: song.rev }))).status, 200);
+  const lost = recording('0:1', crypto.randomUUID() + '.webm', 'three');
+  assert.equal((await ask('POST', 'drafts/' + SONG, draftOf(score, [lost], { rev: 2 }))).status, 409, 'its file never arrived');
+  assert.equal((await (await ask('GET', 'drafts/' + SONG)).json()).song.guides.length, 2);
+});
+
+test('the list says what singers do not have yet, and hiding a song from them keeps the team\'s copy', async () => {
+  const s = site(), ask = await director(s), row = async () => (await (await ask('GET', 'drafts')).json()).songs[0];
+  const { song: live } = await (await publish(ask, ['0:1'], { id: 'one', label: 'Blue part' })).json();
+  assert.deepEqual([(await row()).unsaved, (await row()).fresh], [true, 0], 'published before the team had copies');
+  const score = await sendDraft(ask, 'musicxml'), one = recording('0:1', await sendDraft(ask, 'webm'), 'one'), save = async (guides, more) => { const { song } = await (await ask('GET', 'drafts/' + SONG)).json(); assert.equal((await ask('POST', 'drafts/' + SONG, draftOf(score, guides, { rev: song?.rev ?? 0, ...more }))).status, 200); };
+  await save([one]);
+  assert.deepEqual([(await row()).fresh, (await row()).changed], [0, false]);
+  await save([{ ...one, offset: .1 }]);
+  assert.deepEqual([(await row()).fresh, (await row()).changed], [0, true]);
+  await save([one, recording('0:1', await sendDraft(ask, 'webm'), 'two', { a: 4, b: 7 })]);
+  assert.equal((await row()).fresh, 1);
+  await save([one], { retired: [{ voiceId: '0:1', id: 'two' }] });
+  assert.equal([...s.env.GUIDES.files.keys()].filter(k => k.startsWith('drafts/')).length, 2, 'the removed recording is gone');
+  assert.equal((await ask('DELETE', 'songs/' + SONG)).status, 200);
+  assert.deepEqual([(await row()).publishedAt, (await row()).fresh], ['', 1]);
+  assert.equal((await ask('GET', 'drafts/' + SONG + '/' + one.file)).status, 200);
+  assert.equal((await ask('DELETE', 'drafts/' + SONG)).status, 200);
+  assert.equal([...s.env.GUIDES.files.keys()].filter(k => /^(drafts|work|files)/.test(k)).length, 0);
+  assert.ok(live);
+});
+
+test('a corrected score keeps the team\'s copy of the song', async () => {
+  const s = site(), ask = await director(s), score = await sendDraft(ask, 'musicxml'), NEWER = 'b'.repeat(64);
+  await ask('POST', 'drafts/' + SONG, draftOf(score, []));
+  assert.equal((await ask('POST', 'drafts/' + SONG, draftOf(await sendDraft(ask, 'musicxml'), [], { rev: 1, version: NEWER, kept: ['0:1 x'] }))).status, 200);
+  const { song } = await (await ask('GET', 'drafts/' + NEWER)).json();
+  assert.deepEqual([song.id, song.version, song.earlier, song.kept], [SONG, NEWER, [SONG], ['0:1 x']]);
+});

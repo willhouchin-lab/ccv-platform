@@ -11,6 +11,8 @@
 //   manifests/<song>.json    what a published song consists of
 //   versions/<score>.json    which song a corrected score belongs to
 //   files/<song>/<name>      its score and the recordings, one or more per voice
+//   work/<song>.json         the team's own copy of a song: its score, settings and every recording, published or not
+//   drafts/<song>/<name>     the score and recordings of that copy. Only people with a code can reach these two
 // <song> is the fingerprint of the score that was published first, so publishing the same score again updates the same song.
 // A corrected score has another fingerprint, its version, and stays the same song.
 
@@ -59,10 +61,23 @@ async function route(request, env) {
     if (at('DELETE', 'team', null)) return cancelPerson(env, path[1]);
     throw new Refusal(404, 'Not found.');
   }
+  if (path[0] === 'drafts') {
+    if (!director) throw new Refusal(401, 'Please enter your code again.');
+    if (at('GET', 'drafts')) return json({ songs: await listTeamSongs(env) });
+    if (at('GET', 'drafts', null)) {
+      const { song } = await teamSong(env, songId(path[1])), live = song && await env.GUIDES.get(manifestKey(song.id));
+      return json({ song, publishedAt: live ? (await live.json()).publishedAt : '' });
+    }
+    if (at('GET', 'drafts', null, null)) return download(env, draftKey(songId(path[1]), fileName(path[2])));
+    if (at('PUT', 'drafts', null, null)) return upload(request, env, draftKey(songId(path[1]), fileName(path[2])));
+    if (at('POST', 'drafts', null)) return saveTeamSong(request, env, songId(path[1]), director);
+    if (at('DELETE', 'drafts', null)) return deleteTeamSong(env, songId(path[1]));
+    throw new Refusal(404, 'Not found.');
+  }
   if (method !== 'GET') {
     if (!director) throw new Refusal(401, 'Please enter your code again.');
     if (at('POST', 'link')) return json({ token: await choirToken(env, true) });
-    if (at('PUT', 'songs', null, null)) return upload(request, env, songId(path[1]), fileName(path[2]));
+    if (at('PUT', 'songs', null, null)) return upload(request, env, fileKey(songId(path[1]), fileName(path[2])));
     if (at('POST', 'songs', null)) return publish(request, env, songId(path[1]), director);
     if (at('DELETE', 'songs', null)) return removeSong(env, songId(path[1]));
     if (at('POST', 'assignments')) return saveAssignment(request, env, director, null);
@@ -81,12 +96,13 @@ async function route(request, env) {
     if (!director) for (const g of song.guides) delete g.publishedBy;
     return json(song);
   }
-  if (at('GET', 'songs', null, null)) return download(env, songId(path[1]), fileName(path[2]));
+  if (at('GET', 'songs', null, null)) return download(env, fileKey(songId(path[1]), fileName(path[2])));
   throw new Refusal(404, 'Not found.');
 }
 
 const LINK_CHANGED = 'The choir link has changed. Please ask for the new one.';
 const manifestKey = id => 'manifests/' + id + '.json', fileKey = (id, name) => 'files/' + id + '/' + name;
+const workKey = id => 'work/' + id + '.json', draftKey = (id, name) => 'drafts/' + id + '/' + name;
 const versionKey = version => 'versions/' + version + '.json';
 async function correctedSong(env, version) {
   const known = await env.GUIDES.get(versionKey(version));
@@ -207,12 +223,12 @@ async function cancelPerson(env, id) {
 
 /* Songs */
 
-async function upload(request, env, id, name) {
+async function upload(request, env, key) {
   if (Number(request.headers.get('Content-Length')) > MAX_FILE_BYTES) throw new Refusal(413, 'A recording is too large to publish.');
   const bytes = await request.arrayBuffer();
   if (!bytes.byteLength) throw new Refusal(400, 'A file arrived empty. Please try again.');
   if (bytes.byteLength > MAX_FILE_BYTES) throw new Refusal(413, 'A recording is too large to publish.');
-  await env.GUIDES.put(fileKey(id, name), bytes);
+  await env.GUIDES.put(key, bytes);
   return json({ ok: true });
 }
 
@@ -232,7 +248,7 @@ async function publish(request, env, id, director) {
   const accompaniment = sent.accompaniment?.map(id => text(id, 60));
   if (new Set(guides.map(sectionKey)).size !== guides.length) throw new Refusal(400, 'A recording was sent twice.');
   // Sections that were removed on the device that recorded them.
-  const retired = Array.isArray(sent.retired) ? sent.retired.slice(0, 500).filter(r => typeof r?.id === 'string' && r.id).map(sectionKey) : [];
+  const retired = Array.isArray(sent.retired) ? sent.retired.slice(-2000).filter(r => typeof r?.id === 'string' && r.id).map(sectionKey) : [];
 
   const stored = await env.GUIDES.get(key), before = stored ? await stored.json() : null, current = before ? versionOf(before) : version;
   // Measures are counted along the sung order, so if that or the score changes, whatever stays published has to move with it.
@@ -344,15 +360,16 @@ async function removeSong(env, id) {
     await env.GUIDES.put(key, JSON.stringify(song), { onlyIf: new Headers({ 'If-None-Match': '*' }), customMetadata: stored.customMetadata });
     throw new Refusal(500, 'The song could not be removed. Please try again.');
   }
-  try { const versions = [versionOf(song), ...(song.earlier || [])].filter(x => x !== id).map(versionKey); if (versions.length) await env.GUIDES.delete(versions); } catch (e) { console.error(e); }
+  // The team's own copy still needs to be found by its versions.
+  if (!await env.GUIDES.head(workKey(id))) try { const versions = [versionOf(song), ...(song.earlier || [])].filter(x => x !== id).map(versionKey); if (versions.length) await env.GUIDES.delete(versions); } catch (e) { console.error(e); }
   // Its assignments go too. Any left behind by a problem here are not shown, because their song is gone.
   try { if ((await assignments(env)).list.some(x => x.song === id)) await changeAssignments(env, list => list.filter(x => x.song !== id)); } catch (e) { console.error(e); }
   return json({ ok: true });
 }
 
-async function removeReplaced(env, manifest, before) {
+async function removeReplaced(env, manifest, before, key = fileKey) {
   const names = m => m ? [m.score, ...m.guides.map(g => g.file)] : [], current = new Set(names(manifest)), old = new Set(names(before)), gone = [];
-  const prefix = fileKey(manifest.id, '');
+  const prefix = key(manifest.id, '');
   for (let cursor; ;) {
     const page = await env.GUIDES.list({ prefix, cursor });
     for (const o of page.objects) {
@@ -375,6 +392,94 @@ async function listSongs(env) {
     cursor = page.cursor;
   }
   return songs.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+}
+
+/* The team's own copy of each song. Every device that is signed in saves its recordings here, so that others can go on with them. Singers never see it.
+   The page decides how two devices' changes fit together. Here a change is only refused if the copy is no longer the one that the page started from (rev), and the page then tries again. */
+
+async function teamSong(env, id) {
+  let stored = await env.GUIDES.get(workKey(id));
+  if (!stored) { const known = await env.GUIDES.get(versionKey(id)); if (known) stored = await env.GUIDES.get(workKey((await known.json()).song)); }
+  return { stored, song: stored ? await stored.json() : null };
+}
+
+async function saveTeamSong(request, env, id, director) {
+  const sent = await body(request), stored = await env.GUIDES.get(workKey(id)), before = stored ? await stored.json() : null, now = new Date().toISOString();
+  if ((sent.rev ?? 0) !== (before?.rev ?? 0)) throw new Refusal(409, 'This song changed at the same moment. Please try again.');
+  const title = text(sent.title, 200), score = fileName(String(sent.score)), version = songId(String(sent.version));
+  if (!score.endsWith('.musicxml') || !Array.isArray(sent.guides) || sent.guides.length > 500) throw new Refusal(400, 'The song could not be read.');
+  const known = new Map((before?.guides || []).map(g => [sectionKey(g), g]));
+  const guides = sent.guides.map(g => {
+    const old = known.get(sectionKey(g)), { publishedBy, publishedAt, ...guide } = readGuide(g, now, '');
+    return { ...guide, ...(g.unheard === true ? { unheard: true } : {}), sung: readOrder(g.sung), changed: when(g.changed), ...(g.clapCheck === undefined ? {} : { clapCheck: when(g.clapCheck) }), by: old?.by || director.name, at: old?.at || now };
+  });
+  if (new Set(guides.map(sectionKey)).size !== guides.length) throw new Refusal(400, 'A recording was sent twice.');
+  const here = new Set(before ? [before.score, ...before.guides.map(g => g.file)] : []);
+  for (const name of [score, ...guides.map(g => g.file)]) if (!here.has(name) && !await env.GUIDES.head(draftKey(id, name))) throw new Refusal(409, 'A file did not arrive. Please try again.');
+  const retired = (Array.isArray(sent.retired) ? sent.retired : []).slice(-2000).map(x => ({ voiceId: text(x?.voiceId, 60), id: /^[a-z0-9]{0,40}$/.test(x.id) ? x.id : '' }));
+  const keptMeasures = Array.isArray(sent.kept) ? sent.kept.filter(x => typeof x === 'string' && x.length <= 100).slice(0, 5000) : [];
+  const parts = (Array.isArray(sent.parts) ? sent.parts : []).slice(0, 60).map(p => ({ name: text(p?.name, 60), done: when(p.done), of: when(p.of) }));
+  const earlier = [...new Set([...(before?.earlier || []), ...(before ? [before.version] : [])])].filter(x => x !== version);
+  const song = { id, rev: (before?.rev ?? 0) + 1, title, score, version, earlier, kept: keptMeasures, guides, retired, setup: readSetup(sent.setup), parts, addedBy: before?.addedBy || director.name, addedAt: before?.addedAt || now, updatedAt: now };
+  if (version !== id) await env.GUIDES.put(versionKey(version), JSON.stringify({ song: id }));
+  if (!await env.GUIDES.put(workKey(id), JSON.stringify(song), { onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }) })) throw new Refusal(409, 'This song changed at the same moment. Please try again.');
+  try { await removeReplaced(env, song, before, draftKey); } catch (e) { console.error(e); } // Leftovers go next time.
+  return json({ song });
+}
+const when = value => { if (typeof value !== 'number' || !(value >= 0 && value <= 1e14)) throw new Refusal(400, 'The song could not be read.'); return value; };
+
+// Which lines are accompaniment, what the parts are called, the sung order, the tempo and the piano volume. at says when somebody last changed them.
+function readSetup(sent) {
+  if (!sent || typeof sent !== 'object') return {};
+  const setup = { at: when(sent.at ?? 0) };
+  if (Array.isArray(sent.play)) setup.play = sent.play.slice(0, 200).map(x => text(x, 60));
+  if (sent.names && typeof sent.names === 'object') setup.names = Object.fromEntries(Object.entries(sent.names).slice(0, 200).filter(([k]) => k.length <= 60 && k !== '__proto__').map(([k, v]) => [k, text(v, 200)]));
+  if (sent.order !== undefined) setup.order = readOrder(sent.order);
+  for (const [name, low, high] of [['bpm', 35, 220], ['piano', 0, 100]]) if (typeof sent[name] === 'number' && sent[name] >= low && sent[name] <= high) setup[name] = sent[name];
+  return setup;
+}
+
+// Every song of the team, with what is recorded of it and whether singers have all of that.
+async function listTeamSongs(env) {
+  const read = async prefix => {
+    const songs = [];
+    for (let cursor; ;) {
+      const page = await env.GUIDES.list({ prefix, cursor });
+      songs.push(...await Promise.all(page.objects.map(async o => (await env.GUIDES.get(o.key))?.json())));
+      if (!page.truncated) return songs.filter(Boolean);
+      cursor = page.cursor;
+    }
+  };
+  const [work, live] = await Promise.all([read('work/'), read('manifests/')]), published = new Map(live.map(s => [s.id, s])), saved = new Set(work.map(s => s.id));
+  return [
+    ...work.map(s => { const p = published.get(s.id); return { id: s.id, title: s.title, version: s.version, earlier: s.earlier, parts: s.parts, addedBy: s.addedBy, updatedAt: s.updatedAt, publishedAt: p?.publishedAt || '', ...difference(s, p) }; }),
+    ...live.filter(s => !saved.has(s.id)).map(s => ({ id: s.id, title: s.title, version: versionOf(s), earlier: s.earlier || [], publishedAt: s.publishedAt, updatedAt: s.publishedAt, unsaved: true, fresh: 0, changed: false })),
+  ].sort((a, b) => a.title.localeCompare(b.title));
+}
+// fresh: how many recordings singers do not have yet. changed: something else is different, such as the timing or the score.
+function difference(song, live) {
+    const playing = new Set(song.setup.play || []), mine = song.guides.filter(g => !g.unheard && !playing.has(g.voiceId));
+  if (!live) return { fresh: mine.length, changed: false };
+  const there = new Map(live.guides.map(g => [sectionKey(g), g])), gone = new Set(song.retired.map(sectionKey)), names = song.setup.names || {};
+  return {
+    fresh: mine.filter(g => !there.has(sectionKey(g))).length,
+    changed: song.version !== versionOf(live) || live.guides.some(g => gone.has(sectionKey(g)) || playing.has(g.voiceId) || names[g.voiceId] && !g.label.replace(' · ', ', ').startsWith(names[g.voiceId]))
+      || mine.some(g => { const p = there.get(sectionKey(g)); return p && Math.abs(p.offset - g.offset) > .0005; })
+      || song.setup.order !== undefined && JSON.stringify(song.setup.order) !== JSON.stringify(live.order ?? null)
+      || song.setup.piano !== undefined && song.setup.piano !== (live.piano ?? 60),
+  };
+}
+
+// The team loses the song and its recordings. What singers have is separate, and is removed on its own.
+async function deleteTeamSong(env, id) {
+  const { stored, song } = await teamSong(env, id);
+  if (!stored) return json({ ok: true });
+  await env.GUIDES.delete([workKey(song.id)]);
+  try {
+    await removeReplaced(env, { id: song.id, guides: [] }, song, draftKey);
+    if (!await env.GUIDES.head(manifestKey(song.id))) { const versions = [song.version, ...song.earlier].filter(x => x !== song.id).map(versionKey); if (versions.length) await env.GUIDES.delete(versions); }
+  } catch (e) { console.error(e); }
+  return json({ ok: true });
 }
 
 /* Assignments. Each is a song, its first and last measure (counted from 0) and perhaps a note. It holds no audio, so it always plays what is published now. */
@@ -417,10 +522,10 @@ async function saveAssignment(request, env, director, id) {
   return json({ assignment: list.find(x => x.id === (id || made.id)) });
 }
 
-async function download(env, id, name) {
-  const found = await env.GUIDES.get(fileKey(id, name));
+async function download(env, key) {
+  const found = await env.GUIDES.get(key);
   if (!found) throw new Refusal(404, 'This recording is no longer available. Please reload the page.');
-  return new Response(found.body, { headers: { ...PRIVATE, 'Content-Type': TYPES[name.split('.').pop()], 'Content-Length': String(found.size), 'Content-Security-Policy': "sandbox; default-src 'none'" } });
+  return new Response(found.body, { headers: { ...PRIVATE, 'Content-Type': TYPES[key.split('.').pop()], 'Content-Length': String(found.size), 'Content-Security-Policy': "sandbox; default-src 'none'" } });
 }
 
 /* Small helpers */
