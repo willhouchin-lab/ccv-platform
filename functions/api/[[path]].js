@@ -9,8 +9,10 @@
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
 //   config/assignments.json  what singers are asked to practice: a song, a range of measures and a note
 //   manifests/<song>.json    what a published song consists of
+//   versions/<score>.json    which song a corrected score belongs to
 //   files/<song>/<name>      its score and the recordings, one or more per voice
-// <song> is the fingerprint of the score, so publishing the same score again updates the same song.
+// <song> is the fingerprint of the score that was published first, so publishing the same score again updates the same song.
+// A corrected score has another fingerprint, its version, and stays the same song.
 
 const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir';
 const DIRECTOR_DAYS = 30, CHOIR_DAYS = 400; // 400 days is the longest a browser will keep a cookie.
@@ -72,7 +74,7 @@ async function route(request, env) {
   if (at('GET', 'songs')) return json({ songs: await listSongs(env) });
   if (at('GET', 'assignments')) return listAssignments(env, director);
   if (at('GET', 'songs', null)) {
-    const found = await env.GUIDES.get(manifestKey(songId(path[1])));
+    const found = await env.GUIDES.get(manifestKey(songId(path[1]))) || await correctedSong(env, path[1]);
     if (!found) throw new Refusal(404, 'This song is no longer published.');
     const song = await found.json();
     // Who published a guide is for the people who record, not for singers.
@@ -85,6 +87,11 @@ async function route(request, env) {
 
 const LINK_CHANGED = 'The choir link has changed. Please ask for the new one.';
 const manifestKey = id => 'manifests/' + id + '.json', fileKey = (id, name) => 'files/' + id + '/' + name;
+const versionKey = version => 'versions/' + version + '.json';
+async function correctedSong(env, version) {
+  const known = await env.GUIDES.get(versionKey(version));
+  return known && env.GUIDES.get(manifestKey((await known.json()).song));
+}
 function songId(id) { if (!SONG_ID.test(id)) throw new Refusal(404, 'Not found.'); return id; }
 function fileName(name) { if (!FILE_NAME.test(name)) throw new Refusal(404, 'Not found.'); return name; }
 
@@ -216,6 +223,9 @@ async function publish(request, env, id, director) {
   if (!score.endsWith('.musicxml') || !Array.isArray(sent.guides) || !sent.guides.length || sent.guides.length > 200) throw new Refusal(400, 'There is nothing to publish.');
   // The order the printed measures are sung in. Songs published before this existed leave it out and run straight through.
   const order = readOrder(sent.order);
+  // Which version of the score this is. Pages opened before corrections existed do not say, and have the first one.
+  const version = sent.version === undefined ? id : songId(String(sent.version));
+  if (sent.kept !== undefined && !(Array.isArray(sent.kept) && sent.kept.length <= 5000 && sent.kept.every(x => typeof x === 'string' && x.length <= 100))) throw new Refusal(400, 'The corrections could not be read.');
   const now = new Date().toISOString(), guides = sent.guides.map(g => readGuide(g, now, director.name));
   // Lines of the score that the app plays itself. Songs published before this existed leave it out, and the app guesses.
   if (sent.accompaniment !== undefined && !(Array.isArray(sent.accompaniment) && sent.accompaniment.length <= 200)) throw new Refusal(400, 'The accompaniment could not be read.');
@@ -224,32 +234,38 @@ async function publish(request, env, id, director) {
   // Sections that were removed on the device that recorded them.
   const retired = Array.isArray(sent.retired) ? sent.retired.slice(0, 500).filter(r => typeof r?.id === 'string' && r.id).map(sectionKey) : [];
 
-  const stored = await env.GUIDES.get(key), before = stored ? await stored.json() : null, earlier = new Map((before?.guides || []).map(g => [sectionKey(g), g]));
-  // A recording that is already published is not sent again, and keeps the name of whoever published it.
-  for (const g of guides) { const old = earlier.get(sectionKey(g)); if (old?.file === g.file) Object.assign(g, { publishedBy: old.publishedBy, publishedAt: old.publishedAt }); }
-  // Measures are counted along the sung order, so if that changes, whatever stays published has to move with it.
+  const stored = await env.GUIDES.get(key), before = stored ? await stored.json() : null, current = before ? versionOf(before) : version;
+  // Measures are counted along the sung order, so if that or the score changes, whatever stays published has to move with it.
   let moves = null;
-  if (before && JSON.stringify(order) !== JSON.stringify(before.order ?? null)) {
+  if (before && (version !== current || JSON.stringify(order) !== JSON.stringify(before.order ?? null))) {
+    if (sent.version === undefined && version !== current) throw new Refusal(409, 'Singers have a corrected version of this score. Please reload this page.');
     if (sent.order === undefined) throw new Refusal(409, 'The repeats and verses of this song were set up on another device. Please reload this page, then publish again.');
     moves = readMoves(sent.moves, before);
   }
+  const placed = moves ? before.guides.flatMap(g => moves.guides.get(sectionKey(g)).map(to => ({ ...g, ...to }))) : before?.guides || [], earlier = new Map(placed.map(g => [sectionKey(g), g]));
+  // A recording that is already published is not sent again, and keeps the name of whoever published it.
+  for (const g of guides) { const old = earlier.get(sectionKey(g)); if (old?.file === g.file) Object.assign(g, { publishedBy: old.publishedBy, publishedAt: old.publishedAt }); }
   const here = new Set((before?.guides || []).map(g => g.file));
   for (const name of [score, ...guides.map(g => g.file)]) if (!here.has(name)) if (!await env.GUIDES.head(fileKey(id, name))) throw new Refusal(409, 'A file did not arrive. Please publish again.');
 
   // What was published earlier, perhaps by someone else, stays wherever nothing newer covers it.
   const names = new Map(guides.map(g => [g.voiceId, g.label])), sending = new Set(guides.map(sectionKey));
-  const placed = moves ? before.guides.flatMap(g => { const to = moves.guides.get(sectionKey(g)); return to.gone ? [] : [{ ...g, a: to.a, b: to.b, measures: to.measures }]; }) : before?.guides || [];
   const kept = placed.filter(g => !sending.has(sectionKey(g)) && !retired.includes(sectionKey(g)) && !accompaniment?.includes(g.voiceId)).map(g => ({ ...g, label: names.get(g.voiceId) || g.label }));
   const heard = stillHeard([...kept, ...guides]);
   const odd = heard.find(g => Math.abs(g.bpm - guides[0].bpm) > .001);
   if (odd) throw new Refusal(409, odd.label + ' is already published at ' + odd.bpm + ' BPM, and these guides are at ' + guides[0].bpm + ' BPM. All voices need the same tempo.');
 
-  const manifest = { id, title, score, guides: heard, accompaniment, ...(sent.order === undefined ? {} : { order }), publishedAt: now };
+  const manifest = { id, title, score, guides: heard, accompaniment, ...(sent.order === undefined ? {} : { order }), version, publishedAt: now };
+  // Older versions, so that a device that still has one can be told. kept: measures that changed, but whose recording is still right.
+  const older = [...new Set([...(before?.earlier || []), ...(before ? [current] : [])])].filter(x => x !== version);
+  if (older.length) manifest.earlier = older;
+  if (sent.kept?.length) manifest.kept = sent.kept;
   // How loud singers hear the piano part of the score, from 0 to 100. Songs without one leave it out.
   if (sent.piano !== undefined) {
     if (typeof sent.piano !== 'number' || !(sent.piano >= 0 && sent.piano <= 100)) throw new Refusal(400, 'The piano volume could not be read.');
     manifest.piano = sent.piano;
   }
+  if (version !== id) await env.GUIDES.put(versionKey(version), JSON.stringify({ song: id }));
   const saved = await env.GUIDES.put(key, JSON.stringify(manifest), {
     onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }),
     customMetadata: { title: encodeURIComponent(title), publishedAt: now },
@@ -260,21 +276,29 @@ async function publish(request, env, id, director) {
   return json({ song: manifest, token: await choirToken(env, true) });
 }
 
+const versionOf = song => song.version || song.id;
 function readOrder(sent) {
   if (sent === undefined || sent === null) return null;
   const whole = (n, low, high) => Number.isInteger(n) && n >= low && n <= high;
   if (!Array.isArray(sent) || !sent.length || sent.length > 200 || !sent.every(r => r && whole(r.a, 0, 5000) && whole(r.b, r.a, 5000) && whole(r.words, 1, 200) && typeof r.name === 'string')) throw new Refusal(400, 'The order of the song could not be read.');
   return sent.map(r => ({ a: r.a, b: r.b, words: r.words, name: r.name.trim().slice(0, 20) }));
 }
-// Where the page found each published recording and assignment in the new order. It must have started from what is published now.
+// Where the page found each published recording and assignment in the new order or the corrected score. A correction can cut a recording into pieces that share one file. It must have started from what is published now.
 function readMoves(sent, before) {
-  if (!sent || !Array.isArray(sent.guides) || !Array.isArray(sent.assignments) || JSON.stringify(readOrder(sent.from)) !== JSON.stringify(before.order ?? null)) throw new Refusal(409, 'This song changed at the same moment. Please publish again.');
+  if (!sent || !Array.isArray(sent.guides) || !Array.isArray(sent.assignments) || JSON.stringify(readOrder(sent.from)) !== JSON.stringify(before.order ?? null) || (sent.version ?? versionOf(before)) !== versionOf(before)) throw new Refusal(409, 'This song changed at the same moment. Please publish again.');
   const place = m => {
     if (m.gone === true) return { gone: true };
     if (!Number.isInteger(m.a) || !Number.isInteger(m.b) || m.a < 0 || m.b < m.a || m.b > 5000) throw new Refusal(400, 'The measures could not be read.');
     return { a: m.a, b: m.b, measures: text(m.measures, MEASURES_LENGTH) };
   };
-  const guides = new Map(sent.guides.map(m => [sectionKey(m), place(m)])), assignments = new Map(sent.assignments.map(m => [String(m.id), place(m)]));
+  const pieces = m => {
+    if (!Array.isArray(m.pieces)) { const to = place(m); return to.gone ? [] : [{ ...to, ...(m.cutOut === true ? { cutOut: true } : {}) }]; }
+    return m.pieces.slice(0, 200).map(p => {
+      if (!/^[a-z0-9]{0,40}$/.test(p.id) || typeof p.leadTime !== 'number' || !(p.leadTime >= 0 && p.leadTime <= 1200)) throw new Refusal(400, 'The measures could not be read.');
+      return { ...place(p), voiceId: text(p.voiceId, 60), id: p.id || undefined, leadTime: p.leadTime, ...(p.cutIn === true ? { cutIn: true } : {}), ...(p.cutOut === true ? { cutOut: true } : {}) };
+    });
+  };
+  const guides = new Map(sent.guides.map(m => [sectionKey(m), pieces(m)])), assignments = new Map(sent.assignments.map(m => [String(m.id), place(m)]));
   if (before.guides.some(g => !guides.has(sectionKey(g)))) throw new Refusal(409, 'Someone else published this song at the same moment. Please publish again.');
   return { guides, assignments };
 }
@@ -297,7 +321,9 @@ function readGuide(g, now, publishedBy) {
   const number = (value, low, high) => { if (typeof value !== 'number' || !(value >= low && value <= high)) throw new Refusal(400, 'A guide has details that could not be read.'); return value; };
   const file = fileName(String(g?.file)), whole = value => { if (!Number.isInteger(value)) throw new Refusal(400, 'A guide has details that could not be read.'); return value; }, a = whole(number(g.a, 0, 5000));
   if (file.endsWith('.musicxml')) throw new Refusal(400, 'A guide has no recording.');
-  const guide = { voiceId: text(g.voiceId, 60), label: text(g.label, 200), file, a, b: whole(number(g.b, a, 5000)), bpm: number(g.bpm, 35, 220), leadTime: number(g.leadTime, 0, 600), offset: number(g.offset, -5, 10), publishedBy, publishedAt: now };
+  const guide = { voiceId: text(g.voiceId, 60), label: text(g.label, 200), file, a, b: whole(number(g.b, a, 5000)), bpm: number(g.bpm, 35, 220), leadTime: number(g.leadTime, 0, 1200), offset: number(g.offset, -5, 10), publishedBy, publishedAt: now };
+  // A piece of a longer recording, whose sound goes on before or after these measures.
+  for (const cut of ['cutIn', 'cutOut']) if (g[cut] === true) guide[cut] = true;
   if (g.clapDelay !== undefined) guide.clapDelay = number(g.clapDelay, -5, 5);
   // Pages opened before sections existed send no time, and their recording counts as made now.
   guide.made = g.made === undefined ? Date.now() : number(g.made, 0, Date.now() + 86400000);
@@ -318,6 +344,7 @@ async function removeSong(env, id) {
     await env.GUIDES.put(key, JSON.stringify(song), { onlyIf: new Headers({ 'If-None-Match': '*' }), customMetadata: stored.customMetadata });
     throw new Refusal(500, 'The song could not be removed. Please try again.');
   }
+  try { const versions = [versionOf(song), ...(song.earlier || [])].filter(x => x !== id).map(versionKey); if (versions.length) await env.GUIDES.delete(versions); } catch (e) { console.error(e); }
   // Its assignments go too. Any left behind by a problem here are not shown, because their song is gone.
   try { if ((await assignments(env)).list.some(x => x.song === id)) await changeAssignments(env, list => list.filter(x => x.song !== id)); } catch (e) { console.error(e); }
   return json({ ok: true });

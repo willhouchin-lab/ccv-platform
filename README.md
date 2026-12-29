@@ -26,6 +26,14 @@ Each recording on a device keeps the order it was made in, and `SungOrder.place(
 
 Not supported: verses printed as a block of text, small notes for a verse with another rhythm, and nested repeats, which have to be set by hand.
 
+## Corrected scores
+
+Each score file is known by its fingerprint, so an edited file would be another song. "Replace this score with a corrected version" in Song settings makes it take over instead. Opening a file with the title of a song that is already here asks first whether it is a correction.
+
+`lib/corrections.js` lines up the measures of the two versions and finds, for each part, which are the same and where the words, the notes or the length differ. The studio shows this before anything changes. Recordings follow their measures and are cut into pieces where something was added, removed or has to be recorded again. The pieces share one sound file (`cutIn`, `cutOut`). A measure where only the words changed keeps its recording unless the director says otherwise, one with different notes does not, and one with a new length never can. Assignments move along, and one whose measures are all gone is removed.
+
+On a device, every version keeps its own recordings, so opening the older file brings the older state back. `ccv-song-<fingerprint>` in local storage says which song a version belongs to. Singers keep the old version until the corrected one is published. The song then keeps its address and its place in the list. Its manifest has the current `version`, the `earlier` ones and the changed measures that kept their recording (`kept`), and `versions/<fingerprint>.json` leads from a corrected file to its song. A device that still has an older version is told, cannot publish over the corrected one, and can fetch it, which moves its own recordings too.
+
 ## The studio screen
 
 Recording comes first: the score, the parts, then Record. Every Play or Record button becomes its own Stop button while it runs. Settings that are only needed now and then open in windows: Song settings (score file, part names, tempo), What I hear (while recording) and Timing and backups (timing check, small timing moves, downloads, the whole take). "Listen back" plays one part or all of them, with one speed and one loop button.
@@ -67,4 +75,4 @@ Published songs live in a private Cloudflare R2 bucket, never in this repository
 
 Previews are public, so publish only test takes there.
 
-Run the server checks with `node --test tests/sharing.test.mjs`. To try sharing locally, run `npx wrangler pages dev . --r2 GUIDES --binding OWNER_PASSCODE=...` in this folder.
+Run the server checks with `node --test tests/*.test.mjs`. To try sharing locally, run `npx wrangler pages dev . --r2 GUIDES --binding OWNER_PASSCODE=...` in this folder.
