@@ -86,7 +86,7 @@ A singer can start anywhere. The music can be swiped, a note tapped, or the thin
 
 With the phone held sideways, the music gets most of the screen: the song, part and verse share one thin row, and the large line of words is left out, because the same words are under the notes.
 
-With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
+With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. "View Member Site" at the top of the studio opens the singer's screens at `/?choir` in a new tab; it is shown once a director has signed in, because the server then lets them see what singers see without the choir link. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
 An assignment is only a song, a first and last measure, the first words sung there (`starts`), and perhaps a rehearsal day (`rehearsal`) and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with the buttons "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet. It has a Repeat switch. A whole song says when its recordings stop before the last sung measure.
 
