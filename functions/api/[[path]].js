@@ -2,16 +2,18 @@
 //
 // Settings made in the Cloudflare dashboard, separately for Production and Preview:
 //   GUIDES          R2 bucket that holds published songs
-//   OWNER_PASSCODE  secret passcode that unlocks publishing
+//   OWNER_PASSCODE  secret passcode of the owner, who alone can add people and replace the choir link
 //
 // What is stored in the bucket:
 //   config/choir.json        the token inside the private choir link
+//   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
 //   manifests/<song>.json    what a published song consists of
 //   files/<song>/<name>      its score and one recording per voice
 // <song> is the fingerprint of the score, so publishing the same score again updates the same song.
 
 const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir';
 const DIRECTOR_DAYS = 30, CHOIR_DAYS = 400; // 400 days is the longest a browser will keep a cookie.
+const MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
 const LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const SONG_ID = /^[0-9a-f]{64}$/, FILE_NAME = /^[0-9a-f-]{36}\.(musicxml|m4a|webm|ogg)$/;
@@ -41,25 +43,42 @@ async function route(request, env) {
   if (at('POST', 'director')) return signIn(request, env);
   if (at('POST', 'choir')) return enterChoir(request, env);
 
-  const director = await isDirector(request, env);
-  if (method !== 'GET') {
+  if (at('DELETE', 'director')) return json({ ok: true }, 200, cookie(DIRECTOR_COOKIE, '', 0));
+
+  const director = await whoIs(request, env);
+  if (path[0] === 'team' || at('POST', 'link', 'replace')) {
     if (!director) throw new Refusal(401, 'Please enter the passcode again.');
-    if (at('POST', 'link')) return json({ token: await choirToken(env, true) });
-    if (at('PUT', 'songs', null, null)) return upload(request, env, songId(path[1]), fileName(path[2]));
-    if (at('POST', 'songs', null)) return publish(request, env, songId(path[1]));
+    if (!director.owner) throw new Refusal(403, 'Only the owner passcode can do this.');
+    if (at('POST', 'link', 'replace')) return json({ token: await replaceChoirToken(env) });
+    if (at('GET', 'team')) return json({ people: (await team(env)).people.map(withoutHash) });
+    if (at('POST', 'team')) return addPerson(request, env);
+    if (at('POST', 'team', null, 'code')) return renewCode(env, path[1]);
+    if (at('DELETE', 'team', null)) return cancelPerson(env, path[1]);
     throw new Refusal(404, 'Not found.');
   }
-  if (!director && !await isChoir(request, env)) throw new Refusal(401, 'Please open the choir link again.');
+  if (method !== 'GET') {
+    if (!director) throw new Refusal(401, 'Please enter your code again.');
+    if (at('POST', 'link')) return json({ token: await choirToken(env, true) });
+    if (at('PUT', 'songs', null, null)) return upload(request, env, songId(path[1]), fileName(path[2]));
+    if (at('POST', 'songs', null)) return publish(request, env, songId(path[1]), director);
+    if (at('DELETE', 'songs', null)) return removeSong(env, songId(path[1]));
+    throw new Refusal(404, 'Not found.');
+  }
+  if (!director && !await isChoir(request, env)) throw new Refusal(401, readCookie(request, CHOIR_COOKIE) ? LINK_CHANGED : 'Please open the choir link again.');
   if (at('GET', 'songs')) return listSongs(env);
   if (at('GET', 'songs', null)) {
     const found = await env.GUIDES.get(manifestKey(songId(path[1])));
     if (!found) throw new Refusal(404, 'This song is no longer published.');
-    return json(await found.json());
+    const song = await found.json();
+    // Who published a guide is for the people who record, not for singers.
+    if (!director) for (const g of song.guides) delete g.publishedBy;
+    return json(song);
   }
   if (at('GET', 'songs', null, null)) return download(env, songId(path[1]), fileName(path[2]));
   throw new Refusal(404, 'Not found.');
 }
 
+const LINK_CHANGED = 'The choir link has changed. Please ask for the new one.';
 const manifestKey = id => 'manifests/' + id + '.json', fileKey = (id, name) => 'files/' + id + '/' + name;
 function songId(id) { if (!SONG_ID.test(id)) throw new Refusal(404, 'Not found.'); return id; }
 function fileName(name) { if (!FILE_NAME.test(name)) throw new Refusal(404, 'Not found.'); return name; }
@@ -67,34 +86,45 @@ function fileName(name) { if (!FILE_NAME.test(name)) throw new Refusal(404, 'Not
 /* Who is asking */
 
 async function status(request, env) {
-  let storage = false, choir = false;
-  if (env.GUIDES) try { await env.GUIDES.head('config/choir.json'); storage = true; choir = await isChoir(request, env); } catch (e) { console.error(e); }
-  return json({ storage, passcode: !!passcode(env), director: await isDirector(request, env), choir });
+  let storage = false, choir = false, director = null;
+  if (env.GUIDES) try { await env.GUIDES.head('config/choir.json'); storage = true; choir = await isChoir(request, env); director = await whoIs(request, env); } catch (e) { console.error(e); }
+  // oldLink: this phone came in through a choir link that has been replaced since.
+  return json({ storage, passcode: !!passcode(env), director: !!director, owner: !!director?.owner, name: director?.name || '', choir, oldLink: storage && !choir && !!readCookie(request, CHOIR_COOKIE) });
 }
 
 async function signIn(request, env) {
   if (!passcode(env)) throw new Refusal(503, 'The owner passcode is not set in Cloudflare yet.');
   const { passcode: typed } = await body(request);
-  if (typeof typed !== 'string' || !await same(typed.trim(), passcode(env))) {
-    await new Promise(resolve => setTimeout(resolve, 600)); // Slows down guessing.
-    throw new Refusal(401, 'That passcode does not match. Please check it and try again.');
-  }
-  const until = String(Date.now() + DIRECTOR_DAYS * 86400000);
-  return json({ ok: true }, 200, cookie(DIRECTOR_COOKIE, until + '.' + await sign(passcode(env), 'director:' + until), DIRECTOR_DAYS));
+  const isOwner = typeof typed === 'string' && await same(typed.trim(), passcode(env)), until = String(Date.now() + DIRECTOR_DAYS * 86400000);
+  if (isOwner) return json({ owner: true, name: '' }, 200, cookie(DIRECTOR_COOKIE, until + '.' + await sign(passcode(env), 'director:' + until), DIRECTOR_DAYS));
+  const hash = typeof typed === 'string' && typed.length < 200 ? await hashCode(typed) : '', person = (await team(env)).people.find(p => p.hash === hash);
+  if (person) return json({ owner: false, name: person.name }, 200, cookie(DIRECTOR_COOKIE, until + '.' + person.id + '.' + await signPerson(env, person, until), DIRECTOR_DAYS));
+  await new Promise(resolve => setTimeout(resolve, 600)); // Slows down guessing.
+  throw new Refusal(401, 'That code does not match. Please check it and try again.');
 }
 
 async function enterChoir(request, env) {
   const { token } = await body(request), wanted = await choirToken(env, false);
-  if (typeof token !== 'string' || !wanted || !await same(token, wanted)) throw new Refusal(401, 'This choir link no longer works. Please ask for the new one.');
+  if (typeof token !== 'string' || !wanted || !await same(token, wanted)) {
+    // Someone who has the new link and taps an old message is still welcome.
+    if (await isChoir(request, env)) return json({ ok: true });
+    throw new Refusal(401, 'This choir link no longer works. Please ask for the new one.');
+  }
   return json({ ok: true }, 200, cookie(CHOIR_COOKIE, token, CHOIR_DAYS));
 }
 
+// Says who is asking: the owner, a person with a personal code, or nobody (null).
 // The signature is made with the passcode, so changing the passcode in Cloudflare signs every device out.
-async function isDirector(request, env) {
-  const [until, signature] = (readCookie(request, DIRECTOR_COOKIE) || '').split('.');
-  if (!passcode(env) || !signature || !(Number(until) > Date.now())) return false;
-  return same(signature, await sign(passcode(env), 'director:' + until));
+// A person must also still be on the team list, so cancelling a code works at once on every device.
+async function whoIs(request, env) {
+  const held = (readCookie(request, DIRECTOR_COOKIE) || '').split('.'), until = held[0], signature = held[held.length - 1];
+  if (!passcode(env) || held.length < 2 || held.length > 3 || !(Number(until) > Date.now())) return null;
+  if (held.length === 2) return await same(signature, await sign(passcode(env), 'director:' + until)) ? { owner: true, name: 'owner' } : null;
+  const person = (await team(env)).people.find(p => p.id === held[1]);
+  return person && await same(signature, await signPerson(env, person, until)) ? { owner: false, name: person.name } : null;
 }
+// The scrambled code is part of the signature, so a new code signs out devices that used the old one.
+const signPerson = (env, person, until) => sign(passcode(env), 'person:' + person.id + ':' + person.hash + ':' + until);
 
 async function isChoir(request, env) {
   const held = readCookie(request, CHOIR_COOKIE);
@@ -113,6 +143,56 @@ async function choirToken(env, create) {
   return read();
 }
 
+// The old link, and every phone that came in through it, stops working as soon as this is saved.
+async function replaceChoirToken(env) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(20)));
+  await env.GUIDES.put('config/choir.json', JSON.stringify({ token, createdAt: new Date().toISOString() }));
+  return token;
+}
+
+/* The people who record and publish. Only the scrambled code is stored, so a code can be shown once, when it is made. */
+
+const withoutHash = ({ id, name, addedAt }) => ({ id, name, addedAt });
+async function team(env) {
+  const stored = await env.GUIDES.get('config/team.json');
+  return { people: stored ? (await stored.json()).people : [], stored };
+}
+async function saveTeam(env, people, stored) {
+  const saved = await env.GUIDES.put('config/team.json', JSON.stringify({ people }), { onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }) });
+  if (!saved) throw new Refusal(409, 'The list changed at the same moment. Please try again.');
+}
+// Twelve letters and numbers, far too many combinations to guess.
+function newCode() {
+  let code = '';
+  while (code.length < 12) for (const x of crypto.getRandomValues(new Uint8Array(24))) if (x < 248 && code.length < 12) code += CODE_LETTERS[x % 31];
+  return code.match(/.{4}/g).join('-');
+}
+async function hashCode(code) {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code.toUpperCase().replace(/[^A-Z0-9]/g, '')))));
+}
+
+async function addPerson(request, env) {
+  const name = text((await body(request)).name, 60), { people, stored } = await team(env);
+  if (people.some(p => p.name.toLowerCase() === name.toLowerCase()) || name.toLowerCase() === 'owner') throw new Refusal(409, 'That name is already on the list. Please use a different one.');
+  if (people.length >= MAX_PEOPLE) throw new Refusal(409, 'The list is full. Please cancel a code that is no longer used.');
+  const code = newCode(), person = { id: hex(crypto.getRandomValues(new Uint8Array(8))), name, hash: await hashCode(code), addedAt: new Date().toISOString() };
+  await saveTeam(env, [...people, person], stored);
+  return json({ person: withoutHash(person), code });
+}
+async function renewCode(env, id) {
+  const { people, stored } = await team(env), person = people.find(p => p.id === id);
+  if (!person) throw new Refusal(404, 'This person is no longer on the list.');
+  const code = newCode();
+  person.hash = await hashCode(code);
+  await saveTeam(env, people, stored);
+  return json({ person: withoutHash(person), code });
+}
+async function cancelPerson(env, id) {
+  const { people, stored } = await team(env);
+  if (people.some(p => p.id === id)) await saveTeam(env, people.filter(p => p.id !== id), stored);
+  return json({ ok: true });
+}
+
 /* Songs */
 
 async function upload(request, env, id, name) {
@@ -125,11 +205,11 @@ async function upload(request, env, id, name) {
 }
 
 // Runs after every file has arrived. Singers see the previous version until the manifest is replaced in one step.
-async function publish(request, env, id) {
+async function publish(request, env, id, director) {
   const sent = await body(request), key = manifestKey(id);
   const title = text(sent.title, 200), score = fileName(String(sent.score));
   if (!score.endsWith('.musicxml') || !Array.isArray(sent.guides) || !sent.guides.length || sent.guides.length > 40) throw new Refusal(400, 'There is nothing to publish.');
-  const now = new Date().toISOString(), guides = sent.guides.map(g => readGuide(g, now));
+  const now = new Date().toISOString(), guides = sent.guides.map(g => readGuide(g, now, director.name));
   // Lines of the score that the app plays itself. Songs published before this existed leave it out, and the app guesses.
   if (sent.accompaniment !== undefined && !(Array.isArray(sent.accompaniment) && sent.accompaniment.length <= 200)) throw new Refusal(400, 'The accompaniment could not be read.');
   const accompaniment = sent.accompaniment?.map(id => text(id, 60));
@@ -157,13 +237,27 @@ async function publish(request, env, id) {
   return json({ song: manifest, token: await choirToken(env, true) });
 }
 
-function readGuide(g, now) {
+function readGuide(g, now, publishedBy) {
   const number = (value, low, high) => { if (typeof value !== 'number' || !(value >= low && value <= high)) throw new Refusal(400, 'A guide has details that could not be read.'); return value; };
   const file = fileName(String(g?.file)), a = number(g.a, 0, 5000);
   if (file.endsWith('.musicxml')) throw new Refusal(400, 'A guide has no recording.');
-  const guide = { voiceId: text(g.voiceId, 60), label: text(g.label, 200), file, a, b: number(g.b, a, 5000), bpm: number(g.bpm, 35, 220), leadTime: number(g.leadTime, 0, 600), offset: number(g.offset, -5, 10), publishedBy: 'owner', publishedAt: now };
+  const guide = { voiceId: text(g.voiceId, 60), label: text(g.label, 200), file, a, b: number(g.b, a, 5000), bpm: number(g.bpm, 35, 220), leadTime: number(g.leadTime, 0, 600), offset: number(g.offset, -5, 10), publishedBy, publishedAt: now };
   if (g.clapDelay !== undefined) guide.clapDelay = number(g.clapDelay, -5, 5);
   return guide;
+}
+
+// Singers lose the song first, then its files are deleted. If that fails, the song is put back so that removing it can be tried again.
+async function removeSong(env, id) {
+  const key = manifestKey(id), stored = await env.GUIDES.get(key);
+  if (!stored) return json({ ok: true });
+  const song = await stored.json();
+  await env.GUIDES.delete([key]);
+  try { await removeReplaced(env, { id, guides: [] }, song); } catch (e) {
+    console.error(e);
+    await env.GUIDES.put(key, JSON.stringify(song), { onlyIf: new Headers({ 'If-None-Match': '*' }), customMetadata: stored.customMetadata });
+    throw new Refusal(500, 'The song could not be removed. Please try again.');
+  }
+  return json({ ok: true });
 }
 
 async function removeReplaced(env, manifest, before) {
