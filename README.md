@@ -14,7 +14,7 @@ Listen back (the mixer) plays from the chosen measure, at first measure 1, to th
 
 One part can hold several recordings, each covering its own measures, made on different days. Where two cover the same measure, the newer one is heard and the older one is kept for the rest. A recording that newer ones cover completely is deleted once the new one is stored, after a question before recording. Removing a section, under Timing and backups, brings back whatever it covered. Each section has its own claps and timing. "Play recording" plays the selected measures of the selected part.
 
-In the code, `takes` holds a list of recordings for each part, oldest first, and `pieces()` works out which stretch of which recording is heard. Recordings saved before sections existed have no `id` and keep their old key in IndexedDB. Publishing still sends one recording for each part, so a part made of several is left out, and the studio says so.
+In the code, `takes` holds a list of recordings for each part, oldest first, and `pieces()` works out which stretch of which recording is heard. Recordings saved before sections existed have no `id` and keep their old key in IndexedDB. Publishing adds a device's sections to what is already published, so several people can record sections of one part. The server applies the same newest-wins rule by the time each recording was made (`made`), drops recordings that are covered completely, and drops sections that were removed on the device that recorded them (`retired`). Recordings that are already published are not sent again.
 
 ## The studio screen
 
@@ -32,7 +32,7 @@ The sounds in `sounds/piano/` are named by MIDI note number, one for every three
 
 ## Sharing with singers
 
-A director unlocks "Publish for singers" with the owner passcode or a personal code, and publishes the open score with every guide recorded on that device. The "Choir link" window has the private link. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part. With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing a voice again replaces that voice and deletes its old recording; other published voices stay. All voices of a song must share one tempo.
+A director unlocks "Publish for singers" with the owner passcode or a personal code, and publishes the open score with every guide recorded on that device. The "Choir link" window has the private link. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part. With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
 Three windows open from the publishing section:
 
