@@ -8,6 +8,7 @@
 //   config/choir.json        the token inside the private choir link
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
 //   config/assignments.json  what singers are asked to practice: a song, a range of measures, and perhaps a rehearsal day and a note
+//   config/setlists.json     performances: a name, perhaps a day, and songs in the order they are sung
 //   manifests/<song>.json    what a published song consists of
 //   versions/<score>.json    which song a corrected score belongs to
 //   files/<song>/<name>      its score and the recordings, one or more per voice
@@ -18,7 +19,7 @@
 
 const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir';
 const DIRECTOR_DAYS = 30, CHOIR_DAYS = 400; // 400 days is the longest a browser will keep a cookie.
-const MAX_ASSIGNMENTS = 300, MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
+const MAX_ASSIGNMENTS = 300, MAX_SETLISTS = 200, MAX_SETLIST_SONGS = 100, MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
 const LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const SONG_ID = /^[0-9a-f]{64}$/, FILE_NAME = /^[0-9a-f-]{36}\.(musicxml|m4a|webm|ogg)$/;
@@ -82,12 +83,16 @@ async function route(request, env) {
     if (at('DELETE', 'songs', null)) return removeSong(env, songId(path[1]));
     if (at('POST', 'assignments')) return saveAssignment(request, env, director, null);
     if (at('PUT', 'assignments', null)) return saveAssignment(request, env, director, path[1]);
+    if (at('POST', 'setlists')) return saveSetlist(request, env, director, null);
+    if (at('PUT', 'setlists', null)) return saveSetlist(request, env, director, path[1]);
+    if (at('DELETE', 'setlists', null)) { await changeKept(env, 'setlists', list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     if (at('DELETE', 'assignments', null)) { await changeAssignments(env, list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     throw new Refusal(404, 'Not found.');
   }
   if (!director && !await isChoir(request, env)) throw new Refusal(401, readCookie(request, CHOIR_COOKIE) ? LINK_CHANGED : 'Please open the choir link again.');
   if (at('GET', 'songs')) return json({ songs: await listSongs(env) });
   if (at('GET', 'assignments')) return listAssignments(env, director);
+  if (at('GET', 'setlists')) return listSetlists(env, director);
   if (at('GET', 'songs', null)) {
     const found = await env.GUIDES.get(manifestKey(songId(path[1]))) || await correctedSong(env, path[1]);
     if (!found) throw new Refusal(404, 'This song is no longer published.');
@@ -364,6 +369,7 @@ async function removeSong(env, id) {
   if (!await env.GUIDES.head(workKey(id))) try { const versions = [versionOf(song), ...(song.earlier || [])].filter(x => x !== id).map(versionKey); if (versions.length) await env.GUIDES.delete(versions); } catch (e) { console.error(e); }
   // Its assignments go too. Any left behind by a problem here are not shown, because their song is gone.
   try { if ((await assignments(env)).list.some(x => x.song === id)) await changeAssignments(env, list => list.filter(x => x.song !== id)); } catch (e) { console.error(e); }
+  await leaveSetlists(env, id);
   return json({ ok: true });
 }
 
@@ -479,22 +485,26 @@ async function deleteTeamSong(env, id) {
     await removeReplaced(env, { id: song.id, guides: [] }, song, draftKey);
     if (!await env.GUIDES.head(manifestKey(song.id))) { const versions = [song.version, ...song.earlier].filter(x => x !== song.id).map(versionKey); if (versions.length) await env.GUIDES.delete(versions); }
   } catch (e) { console.error(e); }
+  await leaveSetlists(env, song.id);
   return json({ ok: true });
 }
 
 /* Assignments. Each is a song, its first and last measure (counted from 0), the first words sung there, and perhaps a rehearsal day (2027-02-02) and a note. It holds no audio, so it always plays what is published now. */
 
-async function assignments(env) {
-  const stored = await env.GUIDES.get('config/assignments.json');
-  return { list: stored ? (await stored.json()).assignments : [], stored };
+const assignments = env => kept(env, 'assignments'), changeAssignments = (env, change) => changeKept(env, 'assignments', change);
+
+// Assignments and setlists are each one list in one file. name: which of the two.
+async function kept(env, name) {
+  const stored = await env.GUIDES.get('config/' + name + '.json');
+  return { list: stored ? (await stored.json())[name] : [], stored };
 }
 // Two people may save at the same moment, so each change is made again on the newest list until it fits.
-async function changeAssignments(env, change) {
+async function changeKept(env, name, change) {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const { list, stored } = await assignments(env), next = change(list);
-    if (await env.GUIDES.put('config/assignments.json', JSON.stringify({ assignments: next }), { onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }) })) return next;
+    const { list, stored } = await kept(env, name), next = change(list);
+    if (await env.GUIDES.put('config/' + name + '.json', JSON.stringify({ [name]: next }), { onlyIf: new Headers(stored ? { 'If-Match': stored.httpEtag } : { 'If-None-Match': '*' }) })) return next;
   }
-  throw new Refusal(409, 'The assignments changed at the same moment. Please try again.');
+  throw new Refusal(409, 'The ' + name + ' changed at the same moment. Please try again.');
 }
 
 async function listAssignments(env, director) {
@@ -504,10 +514,10 @@ async function listAssignments(env, director) {
 }
 
 const firstWords = value => typeof value === 'string' ? value.trim().slice(0, 80) : '';
-function rehearsalDay(value) {
+function calendarDay(value) {
   if (!value) return '';
   const day = /^2\d{3}-\d\d-\d\d$/.test(value) ? new Date(value + 'T00:00:00Z') : null;
-  if (!day || isNaN(day) || day.toISOString().slice(0, 10) !== value) throw new Refusal(400, 'The rehearsal day could not be read.');
+  if (!day || isNaN(day) || day.toISOString().slice(0, 10) !== value) throw new Refusal(400, 'The day could not be read.');
   return value;
 }
 
@@ -518,7 +528,7 @@ async function saveAssignment(request, env, director, id) {
   // The measures as they are numbered in the score.
   const details = { song: songId(String(sent.song)), a, b, measures: text(sent.measures, MEASURES_LENGTH), starts: firstWords(sent.starts), note };
   // A page that was opened before rehearsals existed does not send one. Changing an assignment there keeps the day it has.
-  if (sent.rehearsal !== undefined) details.rehearsal = rehearsalDay(sent.rehearsal);
+  if (sent.rehearsal !== undefined) details.rehearsal = calendarDay(sent.rehearsal);
   if (!await env.GUIDES.head(manifestKey(details.song))) throw new Refusal(404, 'This song is no longer published.');
   const made = { id: hex(crypto.getRandomValues(new Uint8Array(8))), createdBy: director.name, createdAt: new Date().toISOString() };
   const list = await changeAssignments(env, list => {
@@ -530,6 +540,42 @@ async function saveAssignment(request, env, director, id) {
     return list.map(x => x.id === id ? { ...x, ...details } : x);
   });
   return json({ assignment: list.find(x => x.id === (id || made.id)) });
+}
+
+/* Setlists. Each is a performance: a name, perhaps a day (2027-03-14), and songs of the team in the order they are sung. A song can be on it before it is published, and singers see it there once it is. */
+
+async function listSetlists(env, director) {
+  const { list } = await kept(env, 'setlists');
+  if (director) return json({ setlists: list });
+  // Singers get only what they can open.
+  const published = new Set((await listSongs(env)).map(s => s.id));
+  return json({ setlists: list.map(({ id, name, day, songs }) => ({ id, name, day, songs: songs.filter(s => published.has(s)) })).filter(x => x.songs.length) });
+}
+
+async function saveSetlist(request, env, director, id) {
+  const sent = await body(request), name = text(sent.name, 80), day = calendarDay(sent.day);
+  if (!Array.isArray(sent.songs) || sent.songs.length > MAX_SETLIST_SONGS) throw new Refusal(400, 'The songs could not be read.');
+  const wanted = [...new Set(sent.songs.map(s => songId(String(s))))], there = await Promise.all(wanted.map(async s => await env.GUIDES.head(workKey(s)) || await env.GUIDES.head(manifestKey(s))));
+  // A song that somebody has just deleted is left out.
+  const details = { name, day, songs: wanted.filter((s, i) => there[i]) };
+  const made = { id: hex(crypto.getRandomValues(new Uint8Array(8))), createdBy: director.name, createdAt: new Date().toISOString() };
+  const list = await changeKept(env, 'setlists', list => {
+    if (!id) {
+      if (list.length >= MAX_SETLISTS) throw new Refusal(409, 'There are too many performances. Please remove some that are over.');
+      return [...list, { ...made, ...details }];
+    }
+    if (!list.some(x => x.id === id)) throw new Refusal(404, 'Someone removed this performance.');
+    return list.map(x => x.id === id ? { ...x, ...details } : x);
+  });
+  return json({ setlist: list.find(x => x.id === (id || made.id)) });
+}
+
+// A song that is gone for the team and for singers leaves every setlist. One that is only taken away from singers keeps its place.
+async function leaveSetlists(env, id) {
+  try {
+    if (await env.GUIDES.head(workKey(id)) || await env.GUIDES.head(manifestKey(id))) return;
+    if ((await kept(env, 'setlists')).list.some(x => x.songs.includes(id))) await changeKept(env, 'setlists', list => list.map(x => ({ ...x, songs: x.songs.filter(s => s !== id) })));
+  } catch (e) { console.error(e); } // The page leaves out songs that it does not know.
 }
 
 async function download(env, key) {
