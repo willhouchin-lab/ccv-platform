@@ -444,3 +444,36 @@ test('the team\'s copy says which singer a recording is of', async () => {
   assert.equal((await save(1, {}, score, file)).song.guides[0].line, 'high', 'an older page does not say');
   assert.equal((await save(2, { line: '' }, score, file)).song.guides[0].line, undefined);
 });
+
+test('a song can be renamed for the team and for singers at once', async () => {
+  const s = site(), ask = await director(s), score = await sendDraft(ask, 'musicxml'), file = await sendDraft(ask, 'webm'), one = recording('0:1', file, 'one');
+  const { token } = await (await publish(ask, ['0:1'], { id: 'one' })).json(), singer = s.visitor(), rename = (title, who = ask) => who('PUT', 'drafts/' + SONG + '/title', { title });
+  await singer('POST', 'choir', { token });
+  await ask('POST', 'drafts/' + SONG, draftOf(score, [one]));
+  await ask('POST', 'assignments', { song: SONG, a: 0, b: 1, measures: 'measures 1–2' });
+  const before = await (await ask('GET', 'songs/' + SONG)).json();
+  assert.equal((await rename('Mine', singer)).status, 401);
+  assert.equal((await rename('  ')).status, 400);
+  assert.equal((await rename(' Boat Song – ü ')).status, 200);
+  const seen = await (await singer('GET', 'songs/' + SONG)).json(), { song } = await (await ask('GET', 'drafts/' + SONG)).json();
+  assert.deepEqual([seen.title, seen.publishedAt, seen.guides.length, seen.formerly], ['Boat Song – ü', before.publishedAt, 1, undefined]);
+  assert.equal((await (await singer('GET', 'songs')).json()).songs[0].title, 'Boat Song – ü');
+  assert.equal((await (await singer('GET', 'assignments')).json()).assignments[0].title, 'Boat Song – ü');
+  assert.deepEqual([song.title, song.setup.title, song.setup.bpm, song.setup.names, song.rev], ['Boat Song – ü', 'Boat Song – ü', 90, { '0:1': 'Blue part' }, 2]);
+  const row = (await (await ask('GET', 'drafts')).json()).songs[0];
+  assert.ok(row.formerly.includes('Row Your Boat') && row.formerly.includes('Row Your Boat – é'), 'a corrected file with the old name is recognized');
+  // A page that was open all along still sends the old name.
+  const again = await (await ask('POST', 'drafts/' + SONG, draftOf(score, [one], { rev: 2, setup: { at: Date.now() + 5000, bpm: 100 } }))).json();
+  assert.deepEqual([again.song.title, again.song.setup.bpm], ['Boat Song – ü', 100]);
+  assert.equal((await (await publish(ask, ['0:1'], { id: 'one' })).json()).song.title, 'Boat Song – ü');
+});
+
+test('a song that only singers have, or only the team, can be renamed too', async () => {
+  const live = site(), ask = await director(live);
+  assert.equal((await ask('PUT', 'drafts/' + SONG + '/title', { title: 'x' })).status, 404);
+  await publish(ask, ['0:1']); assert.equal((await ask('PUT', 'drafts/' + SONG + '/title', { title: 'New' })).status, 200);
+  assert.equal((await (await ask('GET', 'drafts')).json()).songs[0].title, 'New');
+  const work = site(), own = await director(work); await own('POST', 'drafts/' + SONG, draftOf(await sendDraft(own, 'musicxml'), []));
+  assert.equal((await (await own('PUT', 'drafts/' + SONG + '/title', { title: 'New' })).json()).published, false);
+  assert.equal((await (await own('GET', 'songs')).json()).songs.length, 0);
+});

@@ -58,6 +58,8 @@ Recording always saves on the device first, so it works without a connection, an
 
 A song that was published before this existed joins the team's songs, with its published recordings, when a signed-in person first opens it. Scores that were opened on a device are also kept there (`ccv-songs` in IndexedDB), so that songs can be opened without their file, a connection or a code.
 
+A song is first called what its score file says. "Rename", in the list under More and in Song settings, gives it another name for the team and for singers at once, without publishing (`PUT drafts/<song>/title`). The name is kept with the settings (`setup.title`), so it also outlasts a corrected score. Earlier names stay in `formerly`, because a corrected file often still has the old one and is recognized by it.
+
 "Take away from singers" removes what is published and keeps the team's copy. "Delete song" removes both.
 
 ## The studio screen
