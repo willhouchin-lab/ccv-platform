@@ -16,6 +16,14 @@ One part can hold several recordings, each covering its own measures, made on di
 
 In the code, `takes` holds a list of recordings for each part, oldest first, and `pieces()` works out which stretch of which recording is heard. Recordings saved before sections existed have no `id` and keep their old key in IndexedDB. Publishing adds a device's sections to what is already published, so several people can record sections of one part. The server applies the same newest-wins rule by the time each recording was made (`made`), drops recordings that are covered completely, and drops sections that were removed on the device that recorded them (`retired`). Recordings that are already published are not sent again.
 
+## Two singers on one part
+
+A higher and a lower singer can both record the same part. Once a part has a recording, "One voice", "Lower voice" and "Upper voice" appear under the parts and say who is singing next. A new recording only replaces earlier ones of the same voice, and "One voice" replaces both, after asking. A recording that was made as one voice stands in for whichever voice is missing beside the new one, so nothing has to be recorded or named again. While recording, the second singer can hear the first one: "Other recorded voices" under "What I hear". Who sings on a recording can be changed under Recordings, More.
+
+Singers get a third slider, "My Part", from the lower to the upper voice in five steps. It starts in the middle, with both, and is only shown for a part with two voices. In measures where only one voice is recorded, that voice always sounds. The studio has the same choice under "Speed and sound".
+
+In the code, a recording has `line`: `low`, `high` or nothing. `pieces()` works out what is heard for each voice, `lineAt()` which of the two a stretch is in a measure, and `blendLevel()` how loud. The server's `stillHeard()` follows the same rule.
+
 ## Repeats and verses
 
 A song is laid out in the order it is sung, as if every repeat were written out, so that everything else in the app only moves forward. `lib/order.js` reads repeat signs, numbered endings, D.S., D.C., Coda and Fine, and several lines of words under the same notes, and works out an order: a list of rows with a first and last printed measure, a line of words and a name such as "Verse 2". A repeat sign without a start sign goes back to the beginning or to the previous repeat, as in print. Stacked verses without any repeat sign are sung once for each line. After opening a new score, and under "Repeats and verses" in Song settings, the order can be corrected.

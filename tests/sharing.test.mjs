@@ -415,3 +415,32 @@ test('setlists are made by directors, and singers see only what is published', a
   assert.equal((await ask('DELETE', 'setlists/' + setlist.id)).status, 200);
   assert.deepEqual(await list(singer), []);
 });
+
+test('a lower and an upper singer share a part, and each is only replaced by its own newer recording', async () => {
+  const s = site(), ask = await director(s), lines = r => r.song.guides.map(g => [g.id, g.line || '']);
+  const send = async (list, more) => {
+    const put = async ext => { const name = crypto.randomUUID() + '.' + ext; await ask('PUT', 'songs/' + SONG + '/' + name, name); return name; }, guides = [];
+    for (const [id, line, made, a = 0, b = 7] of list) guides.push(guide('0:1', await put('webm'), { id, line, made, a, b }));
+    return ask('POST', 'songs/' + SONG, { title: 'T', score: await put('musicxml'), guides, ...more });
+  };
+  // The first singer was recorded before anybody thought of a second one.
+  await send([['one', undefined, 100]]);
+  assert.deepEqual(lines(await (await send([['up', 'high', 200]])).json()), [['one', ''], ['up', 'high']]);
+  assert.deepEqual(lines(await (await send([['up2', 'high', 300]])).json()), [['one', ''], ['up2', 'high']]);
+  assert.deepEqual(lines(await (await send([['down', 'low', 400]])).json()), [['up2', 'high'], ['down', 'low']]);
+  // Sent again by a page that knows nothing of two voices, a recording keeps its place. Said out loud, it changes.
+  const known = (await (await ask('GET', 'songs/' + SONG)).json()).guides.find(g => g.id === 'up2');
+  const again = async more => { const { line, ...plain } = known, name = crypto.randomUUID() + '.musicxml'; await ask('PUT', 'songs/' + SONG + '/' + name, name); return (await ask('POST', 'songs/' + SONG, { title: 'T', score: name, guides: [{ ...plain, ...more }] })).json(); };
+  assert.deepEqual(lines(await again({})), [['up2', 'high'], ['down', 'low']]);
+  assert.equal((await send([['x', 'middle', 500]])).status, 400);
+  // One voice alone takes the place of both.
+  assert.deepEqual(lines(await (await send([['solo', '', 600]])).json()), [['solo', '']]);
+});
+
+test('the team\'s copy says which singer a recording is of', async () => {
+  const s = site(), ask = await director(s), save = async (rev, more, score, file) => (await ask('POST', 'drafts/' + SONG, { ...draftOf(score, [{ ...recording('0:1', file, 'one'), ...more }]), rev })).json();
+  const score = await sendDraft(ask, 'musicxml'), file = await sendDraft(ask, 'webm');
+  assert.equal((await save(0, { line: 'high' }, score, file)).song.guides[0].line, 'high');
+  assert.equal((await save(1, {}, score, file)).song.guides[0].line, 'high', 'an older page does not say');
+  assert.equal((await save(2, { line: '' }, score, file)).song.guides[0].line, undefined);
+});

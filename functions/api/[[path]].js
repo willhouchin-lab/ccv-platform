@@ -247,7 +247,7 @@ async function publish(request, env, id, director) {
   // Which version of the score this is. Pages opened before corrections existed do not say, and have the first one.
   const version = sent.version === undefined ? id : songId(String(sent.version));
   if (sent.kept !== undefined && !(Array.isArray(sent.kept) && sent.kept.length <= 5000 && sent.kept.every(x => typeof x === 'string' && x.length <= 100))) throw new Refusal(400, 'The corrections could not be read.');
-  const now = new Date().toISOString(), guides = sent.guides.map(g => readGuide(g, now, director.name));
+  const now = new Date().toISOString(), guides = sent.guides.map(g => readGuide(g, now, director.name)), unsaid = new Set(guides.filter((g, i) => sent.guides[i].line === undefined));
   // Lines of the score that the app plays itself. Songs published before this existed leave it out, and the app guesses.
   if (sent.accompaniment !== undefined && !(Array.isArray(sent.accompaniment) && sent.accompaniment.length <= 200)) throw new Refusal(400, 'The accompaniment could not be read.');
   const accompaniment = sent.accompaniment?.map(id => text(id, 60));
@@ -265,7 +265,7 @@ async function publish(request, env, id, director) {
   }
   const placed = moves ? before.guides.flatMap(g => moves.guides.get(sectionKey(g)).map(to => ({ ...g, ...to }))) : before?.guides || [], earlier = new Map(placed.map(g => [sectionKey(g), g]));
   // A recording that is already published is not sent again, and keeps the name of whoever published it.
-  for (const g of guides) { const old = earlier.get(sectionKey(g)); if (old?.file === g.file) Object.assign(g, { publishedBy: old.publishedBy, publishedAt: old.publishedAt }); }
+  for (const g of guides) { const old = earlier.get(sectionKey(g)); if (old?.file === g.file) Object.assign(g, { publishedBy: old.publishedBy, publishedAt: old.publishedAt }); if (old?.line && unsaid.has(g)) g.line = old.line; }
   const here = new Set((before?.guides || []).map(g => g.file));
   for (const name of [score, ...guides.map(g => g.file)]) if (!here.has(name)) if (!await env.GUIDES.head(fileKey(id, name))) throw new Refusal(409, 'A file did not arrive. Please publish again.');
 
@@ -330,16 +330,16 @@ function readMoves(sent, before) {
   return { guides, assignments };
 }
 
+// Two singers can share a voice of the score: the lower and the upper one.
+const LINES = ['low', 'high'];
 // One voice can have several recordings, each of its own measures. Those made before that was possible have no id, and there is one of them per voice.
 const sectionKey = g => g.voiceId + ' ' + (g.id || '');
 
-// Where recordings of a voice share measures, the newest is heard. Those covered completely by newer ones are left out. Oldest first.
+// Where recordings of a voice share measures, the newest is heard. A lower and an upper singer (line) are heard together, and one without a line can be either. Those covered completely by newer ones are left out. Oldest first.
 function stillHeard(guides) {
-  const order = guides.map((g, i) => [g, i]).sort(([a, i], [b, j]) => (a.made || 0) - (b.made || 0) || i - j).map(([g]) => g), taken = new Map(), heard = new Set();
+  const order = guides.map((g, i) => [g, i]).sort(([a, i], [b, j]) => (a.made || 0) - (b.made || 0) || i - j).map(([g]) => g), taken = new Set(), heard = new Set();
   for (const g of [...order].reverse()) {
-    if (!taken.has(g.voiceId)) taken.set(g.voiceId, new Set());
-    const measures = taken.get(g.voiceId);
-    for (let i = g.a; i <= g.b; i++) if (!measures.has(i)) { measures.add(i); heard.add(g); }
+    for (const line of g.line ? [g.line] : LINES) for (let i = g.a; i <= g.b; i++) { const place = g.voiceId + ' ' + line + ' ' + i; if (!taken.has(place)) { taken.add(place); heard.add(g); } }
   }
   return order.filter(g => heard.has(g));
 }
@@ -355,6 +355,8 @@ function readGuide(g, now, publishedBy) {
   // Pages opened before sections existed send no time, and their recording counts as made now.
   guide.made = g.made === undefined ? Date.now() : number(g.made, 0, Date.now() + 86400000);
   if (g.id !== undefined && g.id !== '') { if (!/^[a-z0-9]{1,40}$/.test(g.id)) throw new Refusal(400, 'A guide has details that could not be read.'); guide.id = g.id; }
+  // The lower or the upper one of two singers on this part. Pages opened before that was possible do not say (undefined).
+  if (g.line) { if (!LINES.includes(g.line)) throw new Refusal(400, 'A guide has details that could not be read.'); guide.line = g.line; }
   // The measures as they are numbered in the score, for the list of published songs.
   if (g.measures !== undefined) guide.measures = text(g.measures, MEASURES_LENGTH);
   return guide;
@@ -423,6 +425,7 @@ async function saveTeamSong(request, env, id, director) {
   const known = new Map((before?.guides || []).map(g => [sectionKey(g), g]));
   const guides = sent.guides.map(g => {
     const old = known.get(sectionKey(g)), { publishedBy, publishedAt, ...guide } = readGuide(g, now, '');
+    if (old?.line && g.line === undefined) guide.line = old.line;
     return { ...guide, ...(g.unheard === true ? { unheard: true } : {}), sung: readOrder(g.sung), changed: when(g.changed), ...(g.clapCheck === undefined ? {} : { clapCheck: when(g.clapCheck) }), by: old?.by || director.name, at: old?.at || now };
   });
   if (new Set(guides.map(sectionKey)).size !== guides.length) throw new Refusal(400, 'A recording was sent twice.');
@@ -477,7 +480,7 @@ function difference(song, live) {
   return {
     fresh: mine.filter(g => !there.has(sectionKey(g))).length,
     changed: song.version !== versionOf(live) || live.guides.some(g => gone.has(sectionKey(g)) || playing.has(g.voiceId) || names[g.voiceId] && !g.label.replace(' · ', ', ').startsWith(names[g.voiceId]))
-      || mine.some(g => { const p = there.get(sectionKey(g)); return p && Math.abs(p.offset - g.offset) > .0005; })
+      || mine.some(g => { const p = there.get(sectionKey(g)); return p && (Math.abs(p.offset - g.offset) > .0005 || (p.line || '') !== (g.line || '')); })
       || song.setup.order !== undefined && JSON.stringify(song.setup.order) !== JSON.stringify(live.order ?? null)
       || song.setup.piano !== undefined && song.setup.piano !== (live.piano ?? 60)
       || TONE.some(([name]) => song.setup[name] !== undefined && song.setup[name] !== (live[name] || 'off')),
