@@ -2,7 +2,7 @@
 
 The piano sounds in `sounds/piano/` are from the Salamander Grand Piano V3 by Alexander Holm (https://archive.org/details/SalamanderGrandPianoV3), a recorded Yamaha C5, used under the Creative Commons Attribution 3.0 licence (https://creativecommons.org/licenses/by/3.0/). They were taken from the npm package `@audio-samples/piano-mp3-velocity8` 1.0.5 and changed: one channel, shortened with a fade-out, and compressed again as MP3.
 
-The turtle, rabbit and single-person pictures in `index.html` come from Lucide (https://lucide.dev), under this licence:
+The turtle, rabbit and single-person pictures in `index.html` and all pictures in `lib/icons.css` come from Lucide (https://lucide.dev), under this licence:
 
 ```
 ISC License

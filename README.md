@@ -18,9 +18,9 @@ In the code, `takes` holds a list of recordings for each part, oldest first, and
 
 ## Two singers on one part
 
-A higher and a lower singer can both record the same part. Once a part has a recording, "One voice", "Lower voice" and "Upper voice" appear under the parts and say who is singing next. A new recording only replaces earlier ones of the same voice, and "One voice" replaces both, after asking. A recording that was made as one voice stands in for whichever voice is missing beside the new one, so nothing has to be recorded or named again. While recording, the second singer can hear the first one: "Other recorded voices" under "What I hear". Who sings on a recording can be changed under Recordings, More.
+A higher and a lower singer can both record the same part. Once a part has a recording, "Add a second voice" under the music brings up "One voice", "Lower voice" and "Upper voice", which say who is singing next. They stay for a part that already has two voices. A new recording only replaces earlier ones of the same voice, and "One voice" replaces both, after asking. A recording that was made as one voice stands in for whichever voice is missing beside the new one, so nothing has to be recorded or named again. While recording, the second singer can hear the first one: "Other recorded voices" under "Playback". Who sings on a recording can be changed under Recordings, More.
 
-Singers get a third slider, "My Part", from the lower to the upper voice in five steps. It starts in the middle, with both, and is only shown for a part with two voices. In measures where only one voice is recorded, that voice always sounds. The studio has the same choice under "Speed and sound".
+Singers get a third slider, "My Part", from the lower to the upper voice in five steps. It starts in the middle, with both, and is only shown for a part with two voices. In measures where only one voice is recorded, that voice always sounds. The studio has the same choice in the Mixer.
 
 In the code, a recording has `line`: `low`, `high` or nothing. `pieces()` works out what is heard for each voice, `lineAt()` which of the two a stretch is in a measure, and `blendLevel()` how loud. The server's `stillHeard()` follows the same rule.
 
@@ -42,7 +42,7 @@ None of this is stored or published. `heard()` works it out from the score and t
 
 ## Corrected scores
 
-Each score file is known by its fingerprint, so an edited file would be another song. "Replace this score with a corrected version" in Song settings makes it take over instead. Opening a file with the title of a song that is already here asks first whether it is a correction.
+Each score file is known by its fingerprint, so an edited file would be another song. "Replace the score" in Song settings makes it take over instead. Opening a file with the title of a song that is already here asks first whether it is a correction.
 
 `lib/corrections.js` lines up the measures of the two versions and finds, for each part, which are the same and where the words, the notes or the length differ. The studio shows this before anything changes. Recordings follow their measures and are cut into pieces where something was added, removed or has to be recorded again. The pieces share one sound file (`cutIn`, `cutOut`). A measure where only the words changed keeps its recording unless the director says otherwise, one with different notes does not, and one with a new length never can. Assignments move along, and one whose measures are all gone is removed.
 
@@ -60,7 +60,7 @@ A song that was published before this existed joins the team's songs, with its p
 
 A song is first called what its score file says. "Rename", in the list under More and in Song settings, gives it another name for the team and for singers at once, without publishing (`PUT drafts/<song>/title`). The name is kept with the settings (`setup.title`), so it also outlasts a corrected score. Earlier names stay in `formerly`, because a corrected file often still has the old one and is recognized by it.
 
-"Take away from singers" removes what is published and keeps the team's copy. "Delete song" removes both.
+"Unpublish" removes what is published and keeps the team's copy. "Delete song" removes both.
 
 ## The singer's screens on every device
 
@@ -72,23 +72,27 @@ The recording screen (`lib/recording.js`) follows a session from top to bottom: 
 
 The music shows only the part that is being recorded, in one line that slides past, sized so that about four measures are in view (`lib/line.js`). Measures with few notes are drawn wider, so that this holds through the song; where the words are dense, it can be three. The clef and key stay at the left until the part changes them. The line slides at the average pace of the measures around the marker, and the marker makes up the difference, because quick notes take more room than long ones. Where one line would be too small to read, on a phone or tablet held upright, the measures are stacked in rows, with the row being sung on top. On a phone, everything but the music and Stop steps aside while recording. "Show full score" brings back every part with the piano, and the choice is kept on the device. The notation library draws these views separately, and the full score only while it is shown.
 
-Listen plays the notes, the chosen part or everyone. "Speed and sound" also sets whether it plays the chosen measures, on to the end or the whole song, and whether it repeats. After recording over an earlier recording, "Bring back the earlier one" swaps the two, so that both can be compared; this lasts until the next recording or until the page is closed. Recordings lists each one, with a slider that moves it earlier or later, and downloading and removing under More. Publishing has its own window, opened from the button beside the song's title.
+Listen plays the notes, the chosen part or everyone. The Mixer also sets whether it plays the chosen measures, on to the end or the whole song, and whether it repeats. After recording over an earlier recording, "Bring back the earlier one" swaps the two, so that both can be compared; this lasts until the next recording or until the page is closed. Recordings lists each one, with a slider that moves it earlier or later, and downloading and removing under More. Publishing has its own window, opened from the button beside the song's title.
+
+While recording, large words under the music only lead through the count-in ("Listen 1", "Clap 1"). The words of the song are not repeated there.
+
+The pictures beside the words on buttons come from `lib/icons.css`: `data-icon="name"` on an element shows one. The style sheet draws them, so changing a button's text keeps its picture and screen readers read only the words. On the Assignments and Setlists pages the form opens from the button beside the title.
 
 The logo files in `images/` are made from the choir's logo with white lettering. The lettering is dark in `ccv-logo.png` so that it can be read on the light pages.
 
 ## Parts and piano accompaniment
 
-Importing a score asks which parts will be recorded and which are accompaniment, and what the recorded parts are called. "Choose and name parts" opens the same window later. The app's first guess is that a part named piano, keyboard, organ or accompaniment, or a two-staff keyboard part, is accompaniment, unless it has words. The choice is kept on the device for each score and goes to singers with the song. Renaming a part, or making it accompaniment and back, keeps its recording.
+Importing a score asks which parts will be recorded and which are accompaniment, and what the recorded parts are called. "Parts and their names" opens the same window later. The app's first guess is that a part named piano, keyboard, organ or accompaniment, or a two-staff keyboard part, is accompaniment, unless it has words. The choice is kept on the device for each score and goes to singers with the song. Renaming a part, or making it accompaniment and back, keeps its recording.
 
-All accompaniment sounds as a piano, whatever instrument it is written for. It plays with the reference, in the headphones while recording (after the count-in, never mixed into the take), with a single guide, in the mixer and alignment check, and on the singer's screen under every "Who I Hear" choice. The notes are scheduled from the score and follow the recorded voices, so slower practice changes neither pitch nor clarity. The piano volume set under "Speed and sound" is published with the song. Dynamics, pedalling and tempo changes in the score are not played.
+All accompaniment sounds as a piano, whatever instrument it is written for. It plays with the reference, in the headphones while recording (after the count-in, never mixed into the take), with a single guide, in the mixer and alignment check, and on the singer's screen under every "Who I Hear" choice. The notes are scheduled from the score and follow the recorded voices, so slower practice changes neither pitch nor clarity. The piano volume set in the Mixer is published with the song. Dynamics, pedalling and tempo changes in the score are not played.
 
 The sounds in `sounds/piano/` are named by MIDI note number, one for every three semitones, and only those a score needs are downloaded. They come from the Salamander Grand Piano (see `THIRD-PARTY-NOTICES.md`).
 
 ## Pitch and echo
 
-"Speed and sound" also has two choices for a whole song: bringing the pitch closer to the notes of the score, a little (`gentle`) or much closer (`close`), and a little or more echo. Both start off. They are worked out in the browser while a recording plays (`lib/sound.js`), so the recording itself is never changed, and downloads are always as sung. The choices are saved for the team (`tune` and `echo` in the settings) and go to singers when the song is published. They can be changed while the music plays.
+The Mixer also has two choices for a whole song: pitch correction towards the notes of the score, a little (`gentle`) or more (`close`), and a little or more echo. Both start off. They are worked out in the browser while a recording plays (`lib/sound.js`), so the recording itself is never changed, and downloads are always as sung. The choices are saved for the team (`tune` and `echo` in the settings) and go to singers when the song is published. They can be changed while the music plays.
 
-Only the slow distance between the voice and its note is corrected: 60% of it for "A little closer", 92% for "Much closer". Vibrato and slides stay. A note may be sung a little before or after the beat, and in another octave than written. A note more than about one and a half half steps away is left as it was sung. The correction needs a single voice, so it cannot help when two people sing into one recording, or when the piano is heard in it.
+Only the slow distance between the voice and its note is corrected: 60% of it for "A little", 92% for "More". Vibrato and slides stay. A note may be sung a little before or after the beat, and in another octave than written. A note more than about one and a half half steps away is left as it was sung. The correction needs a single voice, so it cannot help when two people sing into one recording, or when the piano is heard in it.
 
 The echo is made in the browser too. It is only on the voices, and not in the timing check in Recordings. Other parts that are heard while recording are played as they were sung.
 
