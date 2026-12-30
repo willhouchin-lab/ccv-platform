@@ -6,10 +6,12 @@
 //
 // What is stored in the bucket:
 //   config/choir.json        the token inside the private choir link
+//   config/member.json       the passcode that members type once on each device, and what their devices keep to show that they did. Without this file no passcode is asked
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
 //   config/assignments.json  what singers are asked to practice: a song, a range of measures, and perhaps a rehearsal day and a note
 //   config/setlists.json     performances: a name, perhaps a day, and songs in the order they are sung, and files such as a PDF with the details
 //   attachments/<name>       those files
+//   config/news.json         messages from the team to the members: a title, a text and when it was posted
 //   manifests/<song>.json    what a published song consists of
 //   versions/<score>.json    which song a corrected score belongs to
 //   files/<song>/<name>      its score and the recordings, one or more per voice
@@ -18,9 +20,9 @@
 // <song> is the fingerprint of the score that was published first, so publishing the same score again updates the same song.
 // A corrected score has another fingerprint, its version, and stays the same song.
 
-const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir';
+const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir', MEMBER_COOKIE = 'ccv_member';
 const DIRECTOR_DAYS = 30, CHOIR_DAYS = 400; // 400 days is the longest a browser will keep a cookie.
-const MAX_ASSIGNMENTS = 300, MAX_SETLISTS = 200, MAX_SETLIST_SONGS = 100, MAX_SETLIST_FILES = 10, MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
+const MAX_ASSIGNMENTS = 300, MAX_SETLISTS = 200, MAX_SETLIST_SONGS = 100, MAX_SETLIST_FILES = 10, MAX_PEOPLE = 100, MAX_NEWS = 300, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
 const MAX_FILE_BYTES = 40 * 1024 * 1024, MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const SONG_ID = /^[0-9a-f]{64}$/, FILE_NAME = /^[0-9a-f-]{36}\.(musicxml|m4a|webm|ogg)$/;
@@ -30,14 +32,14 @@ const ATTACHMENT_TYPES = { pdf: 'application/pdf', jpg: 'image/jpeg', png: 'imag
 const TYPES = { musicxml: 'text/plain; charset=utf-8', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg' };
 
 class Refusal extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, more = {}) { super(message); this.status = status; this.more = more; }
 }
 
 export async function onRequest({ request, env }) {
   try {
     return await route(request, env);
   } catch (e) {
-    if (e instanceof Refusal) return json({ error: e.message }, e.status);
+    if (e instanceof Refusal) return json({ error: e.message, ...e.more }, e.status);
     console.error(e);
     return json({ error: 'The choir storage had a problem. Please try again.' }, 500);
   }
@@ -52,14 +54,17 @@ async function route(request, env) {
   if (!env.GUIDES) throw new Refusal(503, 'Choir storage is not connected to this site yet.');
   if (at('POST', 'director')) return signIn(request, env);
   if (at('POST', 'choir')) return enterChoir(request, env);
+  if (at('POST', 'member')) return enterMember(request, env);
 
   if (at('DELETE', 'director')) return json({ ok: true }, 200, cookie(DIRECTOR_COOKIE, '', 0));
 
   const director = await whoIs(request, env);
-  if (path[0] === 'team' || at('POST', 'link', 'replace')) {
+  if (path[0] === 'team' || at('POST', 'link', 'replace') || at('PUT', 'member') || at('DELETE', 'member')) {
     if (!director) throw new Refusal(401, 'Please enter the passcode again.');
     if (!director.owner) throw new Refusal(403, 'Only the owner passcode can do this.');
     if (at('POST', 'link', 'replace')) return json({ token: await replaceChoirToken(env) });
+    if (at('PUT', 'member')) return setMemberPasscode(request, env);
+    if (at('DELETE', 'member')) { await env.GUIDES.delete([MEMBER_KEY]); return json({ passcode: '' }); }
     if (at('GET', 'team')) return json({ people: (await team(env)).people.map(withoutHash) });
     if (at('POST', 'team')) return addPerson(request, env);
     if (at('POST', 'team', null, 'code')) return renewCode(env, path[1]);
@@ -93,14 +98,23 @@ async function route(request, env) {
     if (at('PUT', 'setlists', null)) return saveSetlist(request, env, director, path[1]);
     if (at('DELETE', 'setlists', null)) return removeSetlist(env, path[1]);
     if (at('PUT', 'attachments', null)) return upload(request, env, attachmentKey(path[1]), MAX_ATTACHMENT_BYTES, 'This file is too large. Files can have up to 25 MB.');
+    if (at('POST', 'news')) return saveNews(request, env, director, null);
+    if (at('PUT', 'news', null)) return saveNews(request, env, director, path[1]);
+    if (at('DELETE', 'news', null)) { await changeKept(env, 'news', list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     if (at('DELETE', 'assignments', null)) { await changeAssignments(env, list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     throw new Refusal(404, 'Not found.');
   }
-  if (!director && !await isChoir(request, env)) throw new Refusal(401, readCookie(request, CHOIR_COOKIE) ? LINK_CHANGED : 'Please open the choir link again.');
+  if (at('GET', 'member')) {
+    if (!director) throw new Refusal(401, 'Please enter your code again.');
+    return json({ passcode: (await memberPasscode(env))?.passcode || '' });
+  }
+  // Everything below is what members can reach: with the choir link, and with the passcode if there is one.
+  if (!director) await letIn(request, env);
   if (at('GET', 'songs')) return json({ songs: await listSongs(env) });
   if (at('GET', 'assignments')) return listAssignments(env, director);
   if (at('GET', 'setlists')) return listSetlists(env, director);
   if (at('GET', 'attachments', null)) return openAttachment(env, path[1]);
+  if (at('GET', 'news')) return listNews(env, director);
   if (at('GET', 'songs', null)) {
     const found = await env.GUIDES.get(manifestKey(songId(path[1]))) || await correctedSong(env, path[1]);
     if (!found) throw new Refusal(404, 'This song is no longer published.');
@@ -173,6 +187,40 @@ async function isChoir(request, env) {
   if (!held) return false;
   const wanted = await choirToken(env, false);
   return !!wanted && same(held, wanted);
+}
+
+async function letIn(request, env) {
+  if (!await isChoir(request, env)) throw new Refusal(401, readCookie(request, CHOIR_COOKIE) ? LINK_CHANGED : 'Please open the choir link again.');
+  const wanted = await memberPasscode(env);
+  if (wanted && !await same(readCookie(request, MEMBER_COOKIE) || '', wanted.token)) throw new Refusal(401, 'Please enter the passcode.', { ask: 'passcode' });
+}
+
+/* The passcode for members. It is kept in the storage, never in the code of this site, which anyone can read. The people who record can see it, so that they can tell it to a member. */
+
+const MEMBER_KEY = 'config/member.json';
+const memberPasscode = async env => (await env.GUIDES.get(MEMBER_KEY))?.json();
+// Phones like to add capitals and spaces, so those make no difference.
+const plain = typed => typed.toLowerCase().replace(/\s/g, '');
+
+async function enterMember(request, env) {
+  const { passcode: typed } = await body(request);
+  if (!await isChoir(request, env)) throw new Refusal(401, 'Please open the choir link again.');
+  const wanted = await memberPasscode(env);
+  if (!wanted) return json({ ok: true });
+  if (typeof typed !== 'string' || typed.length > 200 || !await same(plain(typed), plain(wanted.passcode))) {
+    await new Promise(resolve => setTimeout(resolve, 600)); // Slows down guessing.
+    throw new Refusal(401, 'That passcode does not match. Please check it and try again.', { ask: 'passcode' });
+  }
+  return json({ ok: true }, 200, cookie(MEMBER_COOKIE, wanted.token, CHOIR_DAYS));
+}
+
+// A different passcode makes a new token, so every member's device asks again.
+async function setMemberPasscode(request, env) {
+  const passcode = text((await body(request)).passcode, 200), before = await memberPasscode(env);
+  if (plain(passcode).length < 4 || passcode.length > 40) throw new Refusal(400, 'Please use 4 to 40 letters or numbers.');
+  const token = before && plain(before.passcode) === plain(passcode) ? before.token : hex(crypto.getRandomValues(new Uint8Array(20)));
+  await env.GUIDES.put(MEMBER_KEY, JSON.stringify({ passcode, token }));
+  return json({ passcode });
 }
 
 async function choirToken(env, create) {
@@ -544,7 +592,7 @@ async function deleteTeamSong(env, id) {
 
 const assignments = env => kept(env, 'assignments'), changeAssignments = (env, change) => changeKept(env, 'assignments', change);
 
-// Assignments and setlists are each one list in one file. name: which of the two.
+// Assignments, setlists and news are each one list in one file. name: which of them.
 async function kept(env, name) {
   const stored = await env.GUIDES.get('config/' + name + '.json');
   return { list: stored ? (await stored.json())[name] : [], stored };
@@ -670,6 +718,27 @@ async function leaveSetlists(env, id) {
   } catch (e) { console.error(e); } // The page leaves out songs that it does not know.
 }
 
+/* News. Each is a message to the members: a title, a text, and when it was posted, which stays the same when it is changed. */
+
+async function listNews(env, director) {
+  // Newest first. Who wrote a message is for the team, not for members.
+  return json({ news: (await kept(env, 'news')).list.slice().reverse().map(({ createdBy, ...x }) => ({ ...x, ...(director ? { createdBy } : {}) })) });
+}
+
+async function saveNews(request, env, director, id) {
+  const sent = await body(request), details = { title: text(sent.title, 120, 'The title is missing.'), body: text(sent.body, 10000, 'The message is missing.').replace(/\r\n?/g, '\n') };
+  const made = { id: hex(crypto.getRandomValues(new Uint8Array(8))), createdBy: director.name, postedAt: new Date().toISOString() };
+  const list = await changeKept(env, 'news', list => {
+    if (!id) {
+      if (list.length >= MAX_NEWS) throw new Refusal(409, 'There is too much news. Please remove some that is old.');
+      return [...list, { ...made, ...details }];
+    }
+    if (!list.some(x => x.id === id)) throw new Refusal(404, 'Someone removed this post.');
+    return list.map(x => x.id === id ? { ...x, ...details } : x);
+  });
+  return json({ post: list.find(x => x.id === (id || made.id)) });
+}
+
 async function download(env, key) {
   const found = await env.GUIDES.get(key);
   if (!found) throw new Refusal(404, 'This recording is no longer available. Please reload the page.');
@@ -692,7 +761,7 @@ async function body(request) {
   if (!value || typeof value !== 'object') throw new Refusal(400, 'The request could not be read.');
   return value;
 }
-function text(value, longest) { if (typeof value !== 'string' || !value.trim()) throw new Refusal(400, 'A name is missing.'); return value.trim().slice(0, longest); }
+function text(value, longest, missing = 'A name is missing.') { if (typeof value !== 'string' || !value.trim()) throw new Refusal(400, missing); return value.trim().slice(0, longest); }
 const passcode = env => (env.OWNER_PASSCODE || '').trim();
 const cookie = (name, value, days) => name + '=' + value + '; Path=/; Max-Age=' + days * 86400 + '; HttpOnly; Secure; SameSite=Lax';
 function readCookie(request, name) {
