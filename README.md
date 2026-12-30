@@ -50,7 +50,7 @@ On a device, every version keeps its own recordings, so opening the older file b
 
 ## The team's songs
 
-The studio opens on a list of songs. Songs, Assignments, Setlists, News and Access (the address for members, their passcode, team codes; `choir` in the code) are pages at the top, kept in the browser's history. `lib/songs.js` holds the pages and keeps the open song in step with the choir storage.
+The studio opens on a list of songs. Songs, Assignments, Setlists, News and Settings (the address for members, their passcode, team codes; `choir` in the code) are pages at the top, kept in the browser's history. `lib/songs.js` holds the pages and keeps the open song in step with the choir storage.
 
 Every signed-in device saves the open song there: the score, the part names, order, tempo and piano volume, and every recording, published or not. Anyone with a code can open the song on another device and go on. Singers cannot reach this copy, and hear only what is published. In the bucket it is `work/<song>.json` with its files under `drafts/<song>/`, apart from the published `manifests/` and `files/`.
 
@@ -102,7 +102,7 @@ The site answers at `ccvpractice.com` and at `ccv-platform.pages.dev`, with the 
 
 ## Sharing with singers
 
-A director signs in with the owner passcode or a personal code, and publishes the open song. The button says how many recordings singers do not have yet, or that they have the latest. The Access page has the address for members. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part.
+A director signs in with the owner passcode or a personal code, and publishes the open song. The button says how many recordings singers do not have yet, or that they have the latest. The Settings page has the address for members. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part.
 
 A singer can start anywhere. The music can be swiped, a note tapped, or the thin line above Play tapped, dragged or moved with a screen reader; the button then says "Play from here". While the song plays, the same moves make it go on from the new place. Stop goes back to the place where the singer started, and the end of the song goes back to the beginning. An assignment never leaves its own measures. In the code, `music.place` is that place and `goTo()` changes it.
 
@@ -110,7 +110,7 @@ A singer can start anywhere. The music can be swiped, a note tapped, or the thin
 
 With the phone held sideways, the music gets most of the screen: the song, part and verse share one thin row, and the large line of words is left out, because the same words are under the notes.
 
-The owner chooses a passcode for members on the Access page. Members go to the site's address and type it once on each device. The server checks it in `letIn()`, in front of everything that members can read, so anything new for members belongs below that line in `route()`. Capitals and spaces make no difference. People who are signed in to the studio are not asked. The passcode is kept in the bucket (`config/member.json`), never in this repository. Changing it makes every member's device ask again. Until one is chosen, the address opens nothing, except on phones that opened a choir link. That private link was the way in before there was a passcode. The studio no longer shows it, and the ones already sent lead to the site, which then asks for the passcode.
+The owner chooses a passcode for members on the Settings page. Members go to the site's address and type it once on each device. The server checks it in `letIn()`, in front of everything that members can read, so anything new for members belongs below that line in `route()`. Capitals and spaces make no difference. People who are signed in to the studio are not asked. The passcode is kept in the bucket (`config/member.json`), never in this repository. Changing it makes every member's device ask again. Until one is chosen, the address opens nothing, except on phones that opened a choir link. That private link was the way in before there was a passcode. The studio no longer shows it, and the ones already sent lead to the site, which then asks for the passcode.
 
 With only one song, the list is skipped. The plain address is the member side for everyone, and the studio is at `/studio` (`/?studio`, in older links, works too). Cloudflare Pages serves `index.html` for both, because there is no `404.html`, and `begin()` looks at the address. Files are therefore asked for from the top of the site (`/lib/...`). "View Member Site" at the top of the studio opens the member side in a new tab; it is shown once a director has signed in, because the server then lets them see what singers see without the passcode. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
@@ -130,7 +130,7 @@ These pages and their parts look after what singers get:
 - **Setlists** makes performances and puts songs on them. They can be changed and removed. Deleting a song takes it off every setlist, while taking it away from singers keeps its place.
 - **News** posts messages to the members. They can be changed, which keeps their date, and removed.
 - **Songs** lists every song of the team, and under More who published each part. It is also where a song is taken away from singers or deleted.
-- **Access** has the address of the member site to copy or send, and the passcode for members, which the owner can change.
+- **Settings** has the address of the member site to copy or send, and the passcode for members, which the owner can change.
 - **Team codes**, on the same page (owner only) adds the people who record, each with their own code. A code is shown once and only a scrambled copy is stored. Cancelling it, or making a new one, signs out that person's devices at once.
 
 | | Owner passcode | Personal code |
