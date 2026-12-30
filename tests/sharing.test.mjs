@@ -416,6 +416,29 @@ test('setlists are made by directors, and singers see only what is published', a
   assert.deepEqual(await list(singer), []);
 });
 
+test('news is written by directors and read by members, the latest first', async () => {
+  const s = site(), ask = await director(s), { token } = await (await ask('POST', 'link', {})).json(), singer = s.visitor();
+  await singer('POST', 'choir', { token });
+  const list = async who => (await (await who('GET', 'news')).json()).news, words = { title: ' No rehearsal ', body: ' Enjoy the break.\r\n\r\nSee you in March. ' };
+  assert.deepEqual(await list(singer), []);
+  assert.equal((await s.visitor()('GET', 'news')).status, 401);
+  for (const [method, path] of [['POST', 'news'], ['PUT', 'news/x'], ['DELETE', 'news/x']]) assert.equal((await singer(method, path, words)).status, 401);
+  for (const wrong of [{ title: ' ' }, { body: '' }, { body: 5 }]) assert.equal((await ask('POST', 'news', { ...words, ...wrong })).status, 400);
+
+  const { post } = await (await ask('POST', 'news', words)).json();
+  assert.deepEqual([post.title, post.body], ['No rehearsal', 'Enjoy the break.\n\nSee you in March.']);
+  await ask('POST', 'news', { title: 'Second', body: 'Later' });
+  assert.deepEqual((await list(singer)).map(x => x.title), ['Second', 'No rehearsal']);
+  assert.ok((await list(ask)).every(x => 'createdBy' in x) && (await list(singer)).every(x => !('createdBy' in x)));
+
+  // Changed, it keeps its date and its place.
+  assert.equal((await ask('PUT', 'news/' + post.id, { title: 'Rehearsal moved', body: 'To Friday.' })).status, 200);
+  assert.equal((await ask('PUT', 'news/nothing', words)).status, 404);
+  assert.deepEqual((await list(singer))[1], { id: post.id, postedAt: post.postedAt, title: 'Rehearsal moved', body: 'To Friday.' });
+  assert.equal((await ask('DELETE', 'news/' + post.id)).status, 200);
+  assert.deepEqual((await list(singer)).map(x => x.title), ['Second']);
+});
+
 test('a lower and an upper singer share a part, and each is only replaced by its own newer recording', async () => {
   const s = site(), ask = await director(s), lines = r => r.song.guides.map(g => [g.id, g.line || '']);
   const send = async (list, more) => {
@@ -484,12 +507,12 @@ test('members need the passcode once it is set, and type it once', async () => {
   assert.equal((await singer('GET', 'songs')).status, 200, 'without a passcode the link is enough');
   assert.equal((await ask('PUT', 'member', { passcode: 'abc' })).status, 400);
   assert.equal((await ask('PUT', 'member', { passcode: 'Test 2030' })).status, 200);
-  for (const path of ['songs', 'songs/' + SONG, file, 'assignments', 'setlists']) { const reply = await singer('GET', path); assert.equal(reply.status, 401); assert.equal((await reply.json()).ask, 'passcode'); }
+  for (const path of ['songs', 'songs/' + SONG, file, 'assignments', 'setlists', 'news']) { const reply = await singer('GET', path); assert.equal(reply.status, 401); assert.equal((await reply.json()).ask, 'passcode'); }
   assert.equal((await singer('POST', 'member', { passcode: 'test2031' })).status, 401);
   assert.equal((await singer('GET', 'songs')).status, 401);
   // Capitals and spaces make no difference.
   assert.equal((await singer('POST', 'member', { passcode: ' test2030 ' })).status, 200);
-  for (const path of ['songs', file, 'assignments', 'setlists']) assert.equal((await singer('GET', path)).status, 200);
+  for (const path of ['songs', file, 'assignments', 'setlists', 'news']) assert.equal((await singer('GET', path)).status, 200);
   assert.equal((await ask('GET', 'songs')).status, 200, 'the team is not asked');
   // The passcode does not replace the link.
   const stranger = s.visitor(), refused = await stranger('POST', 'member', { passcode: 'test2030' });
