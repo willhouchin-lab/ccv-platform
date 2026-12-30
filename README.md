@@ -62,6 +62,10 @@ A song is first called what its score file says. "Rename", in the list under Mor
 
 "Take away from singers" removes what is published and keeps the team's copy. "Delete song" removes both.
 
+## The singer's screens on every device
+
+Phones come first. From 700 pixels wide and 521 high, which is an iPad or a computer window but no phone, the singer's pages use the width of the screen: lists in two columns, larger words, and the music from edge to edge at a size where about four measures fit, never smaller than on a phone. Wider than high, Play sits between the sliders. Those sizes are written twice in `index.html`, in the styles and as `roomy` for the size of the music, and have to stay the same.
+
 ## The studio screen
 
 The recording screen (`lib/recording.js`) follows a session from top to bottom: the score, the parts with how much of each is recorded, a strip with one box for every measure, then Record and Listen. The measures are chosen by tapping the first and the last one, on the strip or in the score, where they are lit up. Two menus behind the strip hold the choice and appear when they are reached with the keyboard. "Next" suggests up to eight measures that nobody has recorded, and a song opens on those too.
