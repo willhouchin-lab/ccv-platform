@@ -8,7 +8,8 @@
 //   config/choir.json        the token inside the private choir link
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
 //   config/assignments.json  what singers are asked to practice: a song, a range of measures, and perhaps a rehearsal day and a note
-//   config/setlists.json     performances: a name, perhaps a day, and songs in the order they are sung
+//   config/setlists.json     performances: a name, perhaps a day, and songs in the order they are sung, and files such as a PDF with the details
+//   attachments/<name>       those files
 //   manifests/<song>.json    what a published song consists of
 //   versions/<score>.json    which song a corrected score belongs to
 //   files/<song>/<name>      its score and the recordings, one or more per voice
@@ -19,10 +20,13 @@
 
 const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir';
 const DIRECTOR_DAYS = 30, CHOIR_DAYS = 400; // 400 days is the longest a browser will keep a cookie.
-const MAX_ASSIGNMENTS = 300, MAX_SETLISTS = 200, MAX_SETLIST_SONGS = 100, MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
-const MAX_FILE_BYTES = 40 * 1024 * 1024;
+const MAX_ASSIGNMENTS = 300, MAX_SETLISTS = 200, MAX_SETLIST_SONGS = 100, MAX_SETLIST_FILES = 10, MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
+const MAX_FILE_BYTES = 40 * 1024 * 1024, MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const SONG_ID = /^[0-9a-f]{64}$/, FILE_NAME = /^[0-9a-f-]{36}\.(musicxml|m4a|webm|ogg)$/;
+// Files on setlists. Only kinds that cannot run anything in the browser. Word files are saved or opened in an app, the others are shown.
+const ATTACHMENT_NAME = /^[0-9a-f-]{36}\.(pdf|jpg|png|docx?)$/;
+const ATTACHMENT_TYPES = { pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
 const TYPES = { musicxml: 'text/plain; charset=utf-8', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg' };
 
 class Refusal extends Error {
@@ -87,7 +91,8 @@ async function route(request, env) {
     if (at('PUT', 'assignments', null)) return saveAssignment(request, env, director, path[1]);
     if (at('POST', 'setlists')) return saveSetlist(request, env, director, null);
     if (at('PUT', 'setlists', null)) return saveSetlist(request, env, director, path[1]);
-    if (at('DELETE', 'setlists', null)) { await changeKept(env, 'setlists', list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
+    if (at('DELETE', 'setlists', null)) return removeSetlist(env, path[1]);
+    if (at('PUT', 'attachments', null)) return upload(request, env, attachmentKey(path[1]), MAX_ATTACHMENT_BYTES, 'This file is too large. Files can have up to 25 MB.');
     if (at('DELETE', 'assignments', null)) { await changeAssignments(env, list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     throw new Refusal(404, 'Not found.');
   }
@@ -95,6 +100,7 @@ async function route(request, env) {
   if (at('GET', 'songs')) return json({ songs: await listSongs(env) });
   if (at('GET', 'assignments')) return listAssignments(env, director);
   if (at('GET', 'setlists')) return listSetlists(env, director);
+  if (at('GET', 'attachments', null)) return openAttachment(env, path[1]);
   if (at('GET', 'songs', null)) {
     const found = await env.GUIDES.get(manifestKey(songId(path[1]))) || await correctedSong(env, path[1]);
     if (!found) throw new Refusal(404, 'This song is no longer published.');
@@ -115,6 +121,7 @@ async function correctedSong(env, version) {
   const known = await env.GUIDES.get(versionKey(version));
   return known && env.GUIDES.get(manifestKey((await known.json()).song));
 }
+function attachmentKey(name) { if (!ATTACHMENT_NAME.test(name)) throw new Refusal(404, 'Not found.'); return 'attachments/' + name; }
 function songId(id) { if (!SONG_ID.test(id)) throw new Refusal(404, 'Not found.'); return id; }
 function fileName(name) { if (!FILE_NAME.test(name)) throw new Refusal(404, 'Not found.'); return name; }
 
@@ -230,11 +237,11 @@ async function cancelPerson(env, id) {
 
 /* Songs */
 
-async function upload(request, env, key) {
-  if (Number(request.headers.get('Content-Length')) > MAX_FILE_BYTES) throw new Refusal(413, 'A recording is too large to publish.');
+async function upload(request, env, key, most = MAX_FILE_BYTES, tooLarge = 'A recording is too large to publish.') {
+  if (Number(request.headers.get('Content-Length')) > most) throw new Refusal(413, tooLarge);
   const bytes = await request.arrayBuffer();
   if (!bytes.byteLength) throw new Refusal(400, 'A file arrived empty. Please try again.');
-  if (bytes.byteLength > MAX_FILE_BYTES) throw new Refusal(413, 'A recording is too large to publish.');
+  if (bytes.byteLength > most) throw new Refusal(413, tooLarge);
   await env.GUIDES.put(key, bytes);
   return json({ ok: true });
 }
@@ -586,14 +593,15 @@ async function saveAssignment(request, env, director, id) {
   return json({ assignment: list.find(x => x.id === (id || made.id)) });
 }
 
-/* Setlists. Each is a performance: a name, perhaps a day (2027-03-14), and songs of the team in the order they are sung. A song can be on it before it is published, and singers see it there once it is. */
+/* Setlists. Each is a performance: a name, perhaps a day (2027-03-14), and songs of the team in the order they are sung. A song can be on it before it is published, and singers see it there once it is.
+   files: PDFs, pictures or Word files with the details, each with the name that singers see (name) and what it is called in the storage (file). */
 
 async function listSetlists(env, director) {
   const { list } = await kept(env, 'setlists');
   if (director) return json({ setlists: list });
   // Singers get only what they can open.
   const published = new Set((await listSongs(env)).map(s => s.id));
-  return json({ setlists: list.map(({ id, name, day, songs }) => ({ id, name, day, songs: songs.filter(s => published.has(s)) })).filter(x => x.songs.length) });
+  return json({ setlists: list.map(({ id, name, day, songs, files }) => ({ id, name, day, songs: songs.filter(s => published.has(s)), ...(files?.length ? { files } : {}) })).filter(x => x.songs.length || x.files) });
 }
 
 async function saveSetlist(request, env, director, id) {
@@ -602,16 +610,56 @@ async function saveSetlist(request, env, director, id) {
   const wanted = [...new Set(sent.songs.map(s => songId(String(s))))], there = await Promise.all(wanted.map(async s => await env.GUIDES.head(workKey(s)) || await env.GUIDES.head(manifestKey(s))));
   // A song that somebody has just deleted is left out.
   const details = { name, day, songs: wanted.filter((s, i) => there[i]) };
+  // A page that was opened before files existed does not send any. Changing a setlist there keeps the files it has.
+  if (sent.files !== undefined) details.files = await readAttachments(env, sent.files);
   const made = { id: hex(crypto.getRandomValues(new Uint8Array(8))), createdBy: director.name, createdAt: new Date().toISOString() };
+  let had = [];
   const list = await changeKept(env, 'setlists', list => {
     if (!id) {
       if (list.length >= MAX_SETLISTS) throw new Refusal(409, 'There are too many performances. Please remove some that are over.');
       return [...list, { ...made, ...details }];
     }
     if (!list.some(x => x.id === id)) throw new Refusal(404, 'Someone removed this performance.');
+    had = filesOf(list.find(x => x.id === id));
     return list.map(x => x.id === id ? { ...x, ...details } : x);
   });
+  await tidyAttachments(env, had);
   return json({ setlist: list.find(x => x.id === (id || made.id)) });
+}
+
+async function removeSetlist(env, id) {
+  let had = [];
+  await changeKept(env, 'setlists', list => { had = filesOf(list.find(x => x.id === id)); return list.filter(x => x.id !== id); });
+  await tidyAttachments(env, had);
+  return json({ ok: true });
+}
+
+const filesOf = setlist => (setlist?.files || []).map(f => f.file);
+async function readAttachments(env, sent) {
+  if (!Array.isArray(sent) || sent.length > MAX_SETLIST_FILES) throw new Refusal(400, 'A setlist can have up to ' + MAX_SETLIST_FILES + ' files.');
+  const files = sent.map(f => ({ file: String(f?.file), name: text(f?.name, 80).replace(/\p{Surrogate}/gu, '') })), there = await Promise.all(files.map(f => env.GUIDES.head(attachmentKey(f.file))));
+  // One that somebody else has just taken off is left out.
+  return files.filter((f, i) => there[i] && files.findIndex(x => x.file === f.file) === i);
+}
+// Deletes files that no setlist has any more. Others may belong to a setlist that is being saved right now, so they are left for a day.
+async function tidyAttachments(env, had) {
+  try {
+    const used = new Set((await kept(env, 'setlists')).list.flatMap(filesOf)), gone = [];
+    for (let cursor; ;) {
+      const page = await env.GUIDES.list({ prefix: 'attachments/', cursor });
+      for (const o of page.objects) { const name = o.key.slice(12); if (!used.has(name) && (had.includes(name) || Date.now() - o.uploaded.getTime() > LEFTOVER_MS)) gone.push(o.key); }
+      if (!page.truncated) break;
+      cursor = page.cursor;
+    }
+    if (gone.length) await env.GUIDES.delete(gone.slice(0, 1000));
+  } catch (e) { console.error(e); } // The setlist is already saved; leftovers go next time.
+}
+// Opens in a page of its own, so problems are said in plain words. Only files that are on a setlist can be opened, under the name they have there.
+async function openAttachment(env, name) {
+  const key = attachmentKey(name), entry = (await kept(env, 'setlists')).list.flatMap(x => x.files || []).find(f => f.file === name), found = entry && await env.GUIDES.get(key);
+  if (!found) return new Response('This file is no longer here. Please go back to the setlist.', { status: 404, headers: { ...PRIVATE, 'Content-Type': 'text/plain; charset=utf-8' } });
+  const kind = name.split('.').pop(), saved = encodeURIComponent(entry.name.replace(/[\\/:*?"<>|]/g, '-') + '.' + kind).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return new Response(found.body, { headers: { ...PRIVATE, 'Content-Type': ATTACHMENT_TYPES[kind], 'Content-Length': String(found.size), 'Content-Disposition': (kind.startsWith('doc') ? 'attachment' : 'inline') + "; filename*=UTF-8''" + saved } });
 }
 
 // A song that is gone for the team and for singers leaves every setlist. One that is only taken away from singers keeps its place.
