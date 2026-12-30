@@ -592,7 +592,7 @@ $('blend').append(...BLENDS.map(([way,name])=>new Option(name,way)));$('blend').
 $('mixSpeed').onchange=()=>{setMixRate(Number($('mixSpeed').value));controls();};
 $('mixLoop').onclick=()=>{mixLoop=!mixLoop;$('mixLoop').setAttribute('aria-pressed',String(mixLoop));controls();};
 
-function monitorLevel(id){return monitorLevels.get(id)??75;}
+function monitorLevel(id){return monitorLevels.get(id)??50;}
 // The other parts, and for one of two voices also the singer beside it.
 function monitorVoices(v,line){const own=line?heard(v):[],beside=own.filter(p=>p.take.line?p.take.line!==line:!own.some(x=>x!==p&&x.r.a<=p.r.b&&x.r.b>=p.r.a&&x.take.line===otherLine(line)));return[...(beside.length?[{v,key:v.id+' beside',name:partName(v)+', '+LINE_NAMES[otherLine(line)],all:beside}]:[]),...score.voices.filter(x=>x!==v&&takes.has(x.id)).map(x=>({v:x,key:x.id,name:partName(x),all:heard(x)}))];}
 // A guide plays only where its own measures overlap the selected ones, so it may join late or drop out early.
