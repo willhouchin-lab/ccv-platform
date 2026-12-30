@@ -9,6 +9,7 @@
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
 //   config/assignments.json  what singers are asked to practice: a song, a range of measures, and perhaps a rehearsal day and a note
 //   config/setlists.json     performances: a name, perhaps a day, and songs in the order they are sung
+//   config/news.json         messages from the team to the members: a title, a text and when it was posted
 //   manifests/<song>.json    what a published song consists of
 //   versions/<score>.json    which song a corrected score belongs to
 //   files/<song>/<name>      its score and the recordings, one or more per voice
@@ -19,7 +20,7 @@
 
 const DIRECTOR_COOKIE = 'ccv_director', CHOIR_COOKIE = 'ccv_choir';
 const DIRECTOR_DAYS = 30, CHOIR_DAYS = 400; // 400 days is the longest a browser will keep a cookie.
-const MAX_ASSIGNMENTS = 300, MAX_SETLISTS = 200, MAX_SETLIST_SONGS = 100, MAX_PEOPLE = 100, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
+const MAX_ASSIGNMENTS = 300, MAX_SETLISTS = 200, MAX_SETLIST_SONGS = 100, MAX_PEOPLE = 100, MAX_NEWS = 300, CODE_LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // Without 0, O, 1, I and L, which look alike.
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
 const LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const SONG_ID = /^[0-9a-f]{64}$/, FILE_NAME = /^[0-9a-f-]{36}\.(musicxml|m4a|webm|ogg)$/;
@@ -88,6 +89,9 @@ async function route(request, env) {
     if (at('POST', 'setlists')) return saveSetlist(request, env, director, null);
     if (at('PUT', 'setlists', null)) return saveSetlist(request, env, director, path[1]);
     if (at('DELETE', 'setlists', null)) { await changeKept(env, 'setlists', list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
+    if (at('POST', 'news')) return saveNews(request, env, director, null);
+    if (at('PUT', 'news', null)) return saveNews(request, env, director, path[1]);
+    if (at('DELETE', 'news', null)) { await changeKept(env, 'news', list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     if (at('DELETE', 'assignments', null)) { await changeAssignments(env, list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     throw new Refusal(404, 'Not found.');
   }
@@ -95,6 +99,7 @@ async function route(request, env) {
   if (at('GET', 'songs')) return json({ songs: await listSongs(env) });
   if (at('GET', 'assignments')) return listAssignments(env, director);
   if (at('GET', 'setlists')) return listSetlists(env, director);
+  if (at('GET', 'news')) return listNews(env, director);
   if (at('GET', 'songs', null)) {
     const found = await env.GUIDES.get(manifestKey(songId(path[1]))) || await correctedSong(env, path[1]);
     if (!found) throw new Refusal(404, 'This song is no longer published.');
@@ -537,7 +542,7 @@ async function deleteTeamSong(env, id) {
 
 const assignments = env => kept(env, 'assignments'), changeAssignments = (env, change) => changeKept(env, 'assignments', change);
 
-// Assignments and setlists are each one list in one file. name: which of the two.
+// Assignments, setlists and news are each one list in one file. name: which of them.
 async function kept(env, name) {
   const stored = await env.GUIDES.get('config/' + name + '.json');
   return { list: stored ? (await stored.json())[name] : [], stored };
@@ -622,6 +627,27 @@ async function leaveSetlists(env, id) {
   } catch (e) { console.error(e); } // The page leaves out songs that it does not know.
 }
 
+/* News. Each is a message to the members: a title, a text, and when it was posted, which stays the same when it is changed. */
+
+async function listNews(env, director) {
+  // Newest first. Who wrote a message is for the team, not for members.
+  return json({ news: (await kept(env, 'news')).list.slice().reverse().map(({ createdBy, ...x }) => ({ ...x, ...(director ? { createdBy } : {}) })) });
+}
+
+async function saveNews(request, env, director, id) {
+  const sent = await body(request), details = { title: text(sent.title, 120, 'The title is missing.'), body: text(sent.body, 10000, 'The message is missing.').replace(/\r\n?/g, '\n') };
+  const made = { id: hex(crypto.getRandomValues(new Uint8Array(8))), createdBy: director.name, postedAt: new Date().toISOString() };
+  const list = await changeKept(env, 'news', list => {
+    if (!id) {
+      if (list.length >= MAX_NEWS) throw new Refusal(409, 'There is too much news. Please remove some that is old.');
+      return [...list, { ...made, ...details }];
+    }
+    if (!list.some(x => x.id === id)) throw new Refusal(404, 'Someone removed this post.');
+    return list.map(x => x.id === id ? { ...x, ...details } : x);
+  });
+  return json({ post: list.find(x => x.id === (id || made.id)) });
+}
+
 async function download(env, key) {
   const found = await env.GUIDES.get(key);
   if (!found) throw new Refusal(404, 'This recording is no longer available. Please reload the page.');
@@ -644,7 +670,7 @@ async function body(request) {
   if (!value || typeof value !== 'object') throw new Refusal(400, 'The request could not be read.');
   return value;
 }
-function text(value, longest) { if (typeof value !== 'string' || !value.trim()) throw new Refusal(400, 'A name is missing.'); return value.trim().slice(0, longest); }
+function text(value, longest, missing = 'A name is missing.') { if (typeof value !== 'string' || !value.trim()) throw new Refusal(400, missing); return value.trim().slice(0, longest); }
 const passcode = env => (env.OWNER_PASSCODE || '').trim();
 const cookie = (name, value, days) => name + '=' + value + '; Path=/; Max-Age=' + days * 86400 + '; HttpOnly; Secure; SameSite=Lax';
 function readCookie(request, name) {
