@@ -106,6 +106,8 @@ A singer can start anywhere. The music can be swiped, a note tapped, or the thin
 
 With the phone held sideways, the music gets most of the screen: the song, part and verse share one thin row, and the large line of words is left out, because the same words are under the notes.
 
+The owner can also set a passcode for members on the Choir page. Members then type it once on each device after they open the choir link, and the choir link alone opens nothing. The server checks it in `letIn()`, in front of everything that members can read, so anything new for members belongs below that line in `route()`. Capitals and spaces make no difference. People who are signed in to the studio are not asked. The passcode is kept in the bucket (`config/member.json`), never in this repository. Changing it makes every member's device ask again, and without one nobody is asked.
+
 With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. "View Member Site" at the top of the studio opens the singer's screens at `/?choir` in a new tab; it is shown once a director has signed in, because the server then lets them see what singers see without the choir link. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
 An assignment is only a song, a first and last measure, the first words sung there (`starts`), and perhaps a rehearsal day (`rehearsal`) and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with the buttons "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet. It has a Repeat switch. A whole song says when its recordings stop before the last sung measure.
@@ -130,7 +132,7 @@ These pages and their parts look after what singers get:
 | | Owner passcode | Personal code |
 | --- | --- | --- |
 | Publish and remove songs, share assignments and setlists, post news, see and print the choir link | yes | yes |
-| Replace the choir link, add and cancel people | yes | no |
+| Replace the choir link, set the passcode for members, add and cancel people | yes | no |
 
 Published songs live in a private Cloudflare R2 bucket, never in this repository. The Cloudflare Pages project needs these settings, separately for Production and Preview:
 
