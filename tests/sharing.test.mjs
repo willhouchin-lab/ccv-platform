@@ -501,6 +501,47 @@ test('a song that only singers have, or only the team, can be renamed too', asyn
   assert.equal((await (await own('GET', 'songs')).json()).songs.length, 0);
 });
 
+test('files on a setlist open for singers under their name, and are deleted with it', async () => {
+  const s = site(), ask = await director(s), { token } = await (await publish(ask, ['0:1'])).json(), singer = s.visitor(), stranger = s.visitor();
+  await singer('POST', 'choir', { token });
+  const send = async (ext, who = ask) => { const file = crypto.randomUUID() + '.' + ext; return { file, status: (await who('PUT', 'attachments/' + file, 'content of ' + ext)).status }; };
+  const list = async who => (await (await who('GET', 'setlists')).json()).setlists, there = f => s.env.GUIDES.files.has('attachments/' + f.file);
+  for (const ext of ['html', 'svg', 'webm']) assert.equal((await send(ext)).status, 404);
+  assert.equal((await send('pdf', singer)).status, 401);
+  assert.equal((await ask('PUT', 'attachments/' + crypto.randomUUID() + '.pdf', 'x', { 'Content-Length': String(26 * 1024 * 1024) })).status, 413);
+
+  const pdf = await send('pdf'), word = await send('docx'), show = { name: 'Spring Concert', day: '2027-03-14', songs: [] };
+  assert.equal((await singer('GET', 'attachments/' + pdf.file)).status, 404); // Not on a setlist yet.
+  assert.equal((await ask('POST', 'setlists', { ...show, files: [{ file: pdf.file, name: ' ' }] })).status, 400);
+  assert.equal((await ask('POST', 'setlists', { ...show, files: Array(11).fill({ file: pdf.file, name: 'x' }) })).status, 400);
+  const files = [{ file: pdf.file, name: 'Où & when (all)' }, { file: word.file, name: 'Program' }];
+  const { setlist } = await (await ask('POST', 'setlists', { ...show, files: [...files, { file: crypto.randomUUID() + '.pdf', name: 'Never arrived' }] })).json();
+  assert.deepEqual(setlist.files, files);
+  // Singers see a performance that only has files.
+  assert.deepEqual(await list(singer), [{ id: setlist.id, name: 'Spring Concert', day: '2027-03-14', songs: [], files }]);
+
+  const opened = await singer('GET', 'attachments/' + pdf.file);
+  assert.equal(await opened.text(), 'content of pdf');
+  assert.deepEqual(['Content-Type', 'X-Content-Type-Options', 'Content-Disposition'].map(h => opened.headers.get(h)), ['application/pdf', 'nosniff', "inline; filename*=UTF-8''O%C3%B9%20%26%20when%20%28all%29.pdf"]);
+  assert.match((await singer('GET', 'attachments/' + word.file)).headers.get('Content-Disposition'), /^attachment/);
+  assert.equal((await stranger('GET', 'attachments/' + pdf.file)).status, 401);
+
+  // The passcode for members covers files too.
+  await ask('PUT', 'member', { passcode: 'test2030' });
+  assert.equal((await singer('GET', 'attachments/' + pdf.file)).status, 401);
+  await singer('POST', 'member', { passcode: 'test2030' });
+  assert.equal((await singer('GET', 'attachments/' + pdf.file)).status, 200);
+
+  // A page from before files existed does not send any, and they stay.
+  await ask('PUT', 'setlists/' + setlist.id, { ...show, songs: [SONG] });
+  assert.deepEqual((await list(ask))[0].files, files);
+  const waiting = await send('png'); // Belongs to a setlist that somebody is still saving.
+  await ask('PUT', 'setlists/' + setlist.id, { ...show, files: [files[1]] });
+  assert.deepEqual([there(pdf), there(word), there(waiting)], [false, true, true]);
+  await ask('DELETE', 'setlists/' + setlist.id);
+  assert.deepEqual([there(word), there(waiting)], [false, true]);
+});
+
 test('members need the passcode once it is set, and type it once', async () => {
   const s = site(), ask = await director(s), { token, song } = await (await publish(ask, ['0:1'])).json(), singer = s.visitor(), file = 'songs/' + SONG + '/' + song.guides[0].file;
   await singer('POST', 'choir', { token });
