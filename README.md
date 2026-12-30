@@ -1,6 +1,6 @@
 # Cambridge Common Voices — Recording Studio 0.9 — Piano
 
-Mobile-first technical prototype on Cloudflare Pages (no build command; output directory `.`). `index.html` is the whole app and `functions/` is the server side of sharing. For local development without sharing, serve the folder at localhost, e.g. `python -m http.server 8000`. A secure context is necessary for microphone access.
+Mobile-first technical prototype on Cloudflare Pages (no build command; output directory `.`). `index.html` is the whole app and `functions/` is the server side of sharing. For local development without sharing, serve the folder at localhost, e.g. `python -m http.server 8000` and open `/?studio`; that simple server does not know `/studio`. A secure context is necessary for microphone access.
 
 1. Import a local uncompressed score-partwise MusicXML file (the supplied Country Roads score has two voices sharing one staff). That score is deliberately not included in this repository/package. For testing, `scores/row-your-boat.musicxml` is always on the Songs page.
 2. Select the voice and excerpt, set the tempo in Song settings (80 is a provisional default when no tempo is encoded), and play the notes.
@@ -50,7 +50,7 @@ On a device, every version keeps its own recordings, so opening the older file b
 
 ## The team's songs
 
-The studio opens on a list of songs. Songs, Assignments, Setlists, News and Choir (link, printed card, team codes) are pages at the top, kept in the browser's history. `lib/songs.js` holds the pages and keeps the open song in step with the choir storage.
+The studio opens on a list of songs. Songs, Assignments, Setlists, News and Settings (the address for members, their passcode, team codes; `choir` in the code) are pages at the top, kept in the browser's history. `lib/songs.js` holds the pages and keeps the open song in step with the choir storage.
 
 Every signed-in device saves the open song there: the score, the part names, order, tempo and piano volume, and every recording, published or not. Anyone with a code can open the song on another device and go on. Singers cannot reach this copy, and hear only what is published. In the bucket it is `work/<song>.json` with its files under `drafts/<song>/`, apart from the published `manifests/` and `files/`.
 
@@ -96,9 +96,13 @@ Only the slow distance between the voice and its note is corrected: 60% of it fo
 
 The echo is made in the browser too. It is only on the voices, and not in the timing check in Recordings. Other parts that are heard while recording are played as they were sung.
 
+## Addresses
+
+The site answers at `ccvpractice.com` and at `ccv-platform.pages.dev`, with the same storage and the same passcode. A browser keeps its sign-in, the members' passcode and its recordings for each address separately, so a device has to type its code once more at a new address. For the same reason `www.ccvpractice.com` sends everyone on to `ccvpractice.com`, in the first lines of `index.html`; both have to be connected to the Pages project in Cloudflare. The addresses that are copied from the studio carry the address the studio was opened at.
+
 ## Sharing with singers
 
-A director signs in with the owner passcode or a personal code, and publishes the open song. The button says how many recordings singers do not have yet, or that they have the latest. The Choir page has the private link. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part.
+A director signs in with the owner passcode or a personal code, and publishes the open song. The button says how many recordings singers do not have yet, or that they have the latest. The Settings page has the address for members. Opening it shows the singer's screens: choose a song, choose a part, then practice. The singer's own line of music slides past a marker by itself, with the words underneath. Speed and what to hear are two sliders with three stops each, and can be changed while the song plays. What to hear starts on "Only me". The phone remembers the link and the part.
 
 A singer can start anywhere. The music can be swiped, a note tapped, or the thin line above Play tapped, dragged or moved with a screen reader; the button then says "Play from here". While the song plays, the same moves make it go on from the new place. Stop goes back to the place where the singer started, and the end of the song goes back to the beginning. An assignment never leaves its own measures. In the code, `music.place` is that place and `goTo()` changes it.
 
@@ -106,11 +110,11 @@ A singer can start anywhere. The music can be swiped, a note tapped, or the thin
 
 With the phone held sideways, the music gets most of the screen: the song, part and verse share one thin row, and the large line of words is left out, because the same words are under the notes.
 
-The owner can also set a passcode for members on the Choir page. Members then type it once on each device after they open the choir link, and the choir link alone opens nothing. The server checks it in `letIn()`, in front of everything that members can read, so anything new for members belongs below that line in `route()`. Capitals and spaces make no difference. People who are signed in to the studio are not asked. The passcode is kept in the bucket (`config/member.json`), never in this repository. Changing it makes every member's device ask again, and without one nobody is asked.
+The owner chooses a passcode for members on the Settings page. Members go to the site's address and type it once on each device. The server checks it in `letIn()`, in front of everything that members can read, so anything new for members belongs below that line in `route()`. Capitals and spaces make no difference. People who are signed in to the studio are not asked. The passcode is kept in the bucket (`config/member.json`), never in this repository. Changing it makes every member's device ask again. Until one is chosen, the address opens nothing, except on phones that opened a choir link. That private link was the way in before there was a passcode. The studio no longer shows it, and the ones already sent lead to the site, which then asks for the passcode.
 
-With only one song, the list is skipped. Directors reach the studio from a phone that has used the choir link at `/?studio`. "View Member Site" at the top of the studio opens the singer's screens at `/?choir` in a new tab; it is shown once a director has signed in, because the server then lets them see what singers see without the choir link. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
+With only one song, the list is skipped. The plain address is the member side for everyone, and the studio is at `/studio` (`/?studio`, in older links, works too). Cloudflare Pages serves `index.html` for both, because there is no `404.html`, and `begin()` looks at the address. Files are therefore asked for from the top of the site (`/lib/...`). "View Member Site" at the top of the studio opens the member side in a new tab; it is shown once a director has signed in, because the server then lets them see what singers see without the passcode. Publishing again adds new sections, and newer recordings take over from older ones measure by measure. Everything else that is published stays. All voices of a song must share one tempo.
 
-An assignment is only a song, a first and last measure, the first words sung there (`starts`), and perhaps a rehearsal day (`rehearsal`) and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the choir link opens with the buttons "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet. It has a Repeat switch. A whole song says when its recordings stop before the last sung measure.
+An assignment is only a song, a first and last measure, the first words sung there (`starts`), and perhaps a rehearsal day (`rehearsal`) and a note, kept in `config/assignments.json`. It holds no audio, so it always plays the newest published recordings. While there is at least one, the member side opens with the buttons "Assignments" and "All songs". An assignment draws and plays its own measures and nothing else, and says so if the singer's part is not recorded there yet. It has a Repeat switch. A whole song says when its recordings stop before the last sung measure.
 
 Singers see assignments grouped by rehearsal, the nearest first: "For Next Week (Feb 2nd)". `lib/rehearsals.js` makes the groups and headings. Weeks begin on Sunday. The day after a rehearsal, its assignments leave the singers' list; the studio keeps them under "Past rehearsals", where they can get a new day. Assignments without a day come last, under "For Any Time", and if none has a day there are no headings.
 
@@ -126,13 +130,13 @@ These pages and their parts look after what singers get:
 - **Setlists** makes performances and puts songs on them. They can be changed and removed. Deleting a song takes it off every setlist, while taking it away from singers keeps its place.
 - **News** posts messages to the members. They can be changed, which keeps their date, and removed.
 - **Songs** lists every song of the team, and under More who published each part. It is also where a song is taken away from singers or deleted.
-- **Choir link** has the link to copy or send, the same link as a square (QR) code, and a card to print. The square is drawn in the browser by `lib/qrcode.js`, so the link is not sent to another service. The owner can replace the link here; the old one stops working at once and no songs are removed.
-- **Team codes** (owner only) adds the people who record, each with their own code. A code is shown once and only a scrambled copy is stored. Cancelling it, or making a new one, signs out that person's devices at once.
+- **Settings** has the address of the member site to copy or send, and the passcode for members, which the owner can change.
+- **Team codes**, on the same page (owner only) adds the people who record, each with their own code. A code is shown once and only a scrambled copy is stored. Cancelling it, or making a new one, signs out that person's devices at once.
 
 | | Owner passcode | Personal code |
 | --- | --- | --- |
-| Publish and remove songs, share assignments and setlists, post news, see and print the choir link | yes | yes |
-| Replace the choir link, set the passcode for members, add and cancel people | yes | no |
+| Publish and remove songs, share assignments and setlists, post news, see the members' passcode | yes | yes |
+| Set the passcode for members, add and cancel people | yes | no |
 
 Published songs live in a private Cloudflare R2 bucket, never in this repository. The Cloudflare Pages project needs these settings, separately for Production and Preview:
 

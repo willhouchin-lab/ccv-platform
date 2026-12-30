@@ -186,7 +186,7 @@ test('replacing the choir link shuts out the old one and keeps the songs', async
   assert.equal((await (await ask('POST', 'link')).json()).token, fresh);
   const refused = await singer('GET', 'songs');
   assert.equal(refused.status, 401);
-  assert.match((await refused.json()).error, /new one/);
+  assert.match((await refused.json()).error, /not open/);
   assert.equal((await (await singer('GET', 'status')).json()).oldLink, true);
   assert.equal((await singer('POST', 'choir', { token })).status, 401);
   assert.equal((await singer('POST', 'choir', { token: fresh })).status, 200);
@@ -555,13 +555,19 @@ test('members need the passcode once it is set, and type it once', async () => {
   assert.equal((await singer('POST', 'member', { passcode: ' test2030 ' })).status, 200);
   for (const path of ['songs', file, 'assignments', 'setlists', 'news']) assert.equal((await singer('GET', path)).status, 200);
   assert.equal((await ask('GET', 'songs')).status, 200, 'the team is not asked');
-  // The passcode does not replace the link.
-  const stranger = s.visitor(), refused = await stranger('POST', 'member', { passcode: 'test2030' });
-  assert.equal(refused.status, 401); assert.equal((await refused.json()).ask, undefined);
+  // Nobody needs the link any more.
+  const stranger = s.visitor(); assert.equal((await (await stranger('GET', 'songs')).json()).ask, 'passcode');
+  assert.equal((await stranger('POST', 'member', { passcode: 'test2030' })).status, 200);
+  for (const path of ['songs', file]) assert.equal((await stranger('GET', path)).status, 200);
   // Saving the same one again asks nobody, a different one asks everybody.
   await ask('PUT', 'member', { passcode: 'test2030' }); assert.equal((await singer('GET', 'songs')).status, 200);
   await ask('PUT', 'member', { passcode: 'other words' }); assert.equal((await singer('GET', 'songs')).status, 401);
   assert.equal((await ask('DELETE', 'member')).status, 200); assert.equal((await singer('GET', 'songs')).status, 200);
+  // Without a passcode the address alone opens nothing, whatever a device held before.
+  for (const ask of [stranger, s.visitor()]) {
+    const closed = await ask('GET', 'songs'); assert.equal(closed.status, 401); assert.equal((await closed.json()).ask, undefined);
+    assert.equal((await ask('POST', 'member', { passcode: 'test2030' })).status, 401);
+  }
 });
 
 test('the owner sets the passcode for members, the team can see it, members cannot', async () => {

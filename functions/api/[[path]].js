@@ -2,11 +2,11 @@
 //
 // Settings made in the Cloudflare dashboard, separately for Production and Preview:
 //   GUIDES          R2 bucket that holds published songs
-//   OWNER_PASSCODE  secret passcode of the owner, who alone can add people and replace the choir link
+//   OWNER_PASSCODE  secret passcode of the owner, who alone can add people and choose the members' passcode
 //
 // What is stored in the bucket:
-//   config/choir.json        the token inside the private choir link
-//   config/member.json       the passcode that members type once on each device, and what their devices keep to show that they did. Without this file no passcode is asked
+//   config/choir.json        the token inside the choir link, which let members in before there was a passcode
+//   config/member.json       the passcode that members type once on each device, and what their devices keep to show that they did. Without this file, only phones that opened a choir link get in
 //   config/team.json         the people who may publish: a name and a scrambled copy of their personal code
 //   config/assignments.json  what singers are asked to practice: a song, a range of measures, and perhaps a rehearsal day and a note
 //   config/setlists.json     performances: a name, perhaps a day, and songs in the order they are sung, and files such as a PDF with the details
@@ -108,7 +108,7 @@ async function route(request, env) {
     if (!director) throw new Refusal(401, 'Please enter your code again.');
     return json({ passcode: (await memberPasscode(env))?.passcode || '' });
   }
-  // Everything below is what members can reach: with the choir link, and with the passcode if there is one.
+  // Everything below is what members can reach: with the passcode. Until one is chosen, only phones that opened the earlier choir link get in.
   if (!director) await letIn(request, env);
   if (at('GET', 'songs')) return json({ songs: await listSongs(env) });
   if (at('GET', 'assignments')) return listAssignments(env, director);
@@ -127,7 +127,7 @@ async function route(request, env) {
   throw new Refusal(404, 'Not found.');
 }
 
-const LINK_CHANGED = 'The choir link has changed. Please ask for the new one.';
+const NOT_OPEN = 'The practice site is not open to new members yet.';
 const manifestKey = id => 'manifests/' + id + '.json', fileKey = (id, name) => 'files/' + id + '/' + name;
 const workKey = id => 'work/' + id + '.json', draftKey = (id, name) => 'drafts/' + id + '/' + name;
 const versionKey = version => 'versions/' + version + '.json';
@@ -190,9 +190,9 @@ async function isChoir(request, env) {
 }
 
 async function letIn(request, env) {
-  if (!await isChoir(request, env)) throw new Refusal(401, readCookie(request, CHOIR_COOKIE) ? LINK_CHANGED : 'Please open the choir link again.');
   const wanted = await memberPasscode(env);
-  if (wanted && !await same(readCookie(request, MEMBER_COOKIE) || '', wanted.token)) throw new Refusal(401, 'Please enter the passcode.', { ask: 'passcode' });
+  if (!wanted) { if (await isChoir(request, env)) return; throw new Refusal(401, NOT_OPEN); }
+  if (!await same(readCookie(request, MEMBER_COOKIE) || '', wanted.token)) throw new Refusal(401, 'Please enter the passcode.', { ask: 'passcode' });
 }
 
 /* The passcode for members. It is kept in the storage, never in the code of this site, which anyone can read. The people who record can see it, so that they can tell it to a member. */
@@ -204,9 +204,8 @@ const plain = typed => typed.toLowerCase().replace(/\s/g, '');
 
 async function enterMember(request, env) {
   const { passcode: typed } = await body(request);
-  if (!await isChoir(request, env)) throw new Refusal(401, 'Please open the choir link again.');
   const wanted = await memberPasscode(env);
-  if (!wanted) return json({ ok: true });
+  if (!wanted) throw new Refusal(401, NOT_OPEN);
   if (typeof typed !== 'string' || typed.length > 200 || !await same(plain(typed), plain(wanted.passcode))) {
     await new Promise(resolve => setTimeout(resolve, 600)); // Slows down guessing.
     throw new Refusal(401, 'That passcode does not match. Please check it and try again.', { ask: 'passcode' });
