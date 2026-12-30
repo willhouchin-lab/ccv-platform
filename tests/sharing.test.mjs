@@ -477,3 +477,35 @@ test('a song that only singers have, or only the team, can be renamed too', asyn
   assert.equal((await (await own('PUT', 'drafts/' + SONG + '/title', { title: 'New' })).json()).published, false);
   assert.equal((await (await own('GET', 'songs')).json()).songs.length, 0);
 });
+
+test('members need the passcode once it is set, and type it once', async () => {
+  const s = site(), ask = await director(s), { token, song } = await (await publish(ask, ['0:1'])).json(), singer = s.visitor(), file = 'songs/' + SONG + '/' + song.guides[0].file;
+  await singer('POST', 'choir', { token });
+  assert.equal((await singer('GET', 'songs')).status, 200, 'without a passcode the link is enough');
+  assert.equal((await ask('PUT', 'member', { passcode: 'abc' })).status, 400);
+  assert.equal((await ask('PUT', 'member', { passcode: 'Test 2030' })).status, 200);
+  for (const path of ['songs', 'songs/' + SONG, file, 'assignments', 'setlists']) { const reply = await singer('GET', path); assert.equal(reply.status, 401); assert.equal((await reply.json()).ask, 'passcode'); }
+  assert.equal((await singer('POST', 'member', { passcode: 'test2031' })).status, 401);
+  assert.equal((await singer('GET', 'songs')).status, 401);
+  // Capitals and spaces make no difference.
+  assert.equal((await singer('POST', 'member', { passcode: ' test2030 ' })).status, 200);
+  for (const path of ['songs', file, 'assignments', 'setlists']) assert.equal((await singer('GET', path)).status, 200);
+  assert.equal((await ask('GET', 'songs')).status, 200, 'the team is not asked');
+  // The passcode does not replace the link.
+  const stranger = s.visitor(), refused = await stranger('POST', 'member', { passcode: 'test2030' });
+  assert.equal(refused.status, 401); assert.equal((await refused.json()).ask, undefined);
+  // Saving the same one again asks nobody, a different one asks everybody.
+  await ask('PUT', 'member', { passcode: 'test2030' }); assert.equal((await singer('GET', 'songs')).status, 200);
+  await ask('PUT', 'member', { passcode: 'other words' }); assert.equal((await singer('GET', 'songs')).status, 401);
+  assert.equal((await ask('DELETE', 'member')).status, 200); assert.equal((await singer('GET', 'songs')).status, 200);
+});
+
+test('the owner sets the passcode for members, the team can see it, members cannot', async () => {
+  const s = site(), ask = await director(s), { token } = await (await publish(ask, ['0:1'])).json(), singer = s.visitor(), helper = s.visitor();
+  await singer('POST', 'choir', { token });
+  const { code } = await (await ask('POST', 'team', { name: 'Ana' })).json(); await helper('POST', 'director', { passcode: code });
+  await ask('PUT', 'member', { passcode: 'test2030' });
+  assert.equal((await (await helper('GET', 'member')).json()).passcode, 'test2030');
+  for (const method of ['PUT', 'DELETE']) { assert.equal((await helper(method, 'member', method === 'PUT' ? { passcode: 'other' } : undefined)).status, 403); assert.equal((await singer(method, 'member', method === 'PUT' ? { passcode: 'other' } : undefined)).status, 401); }
+  assert.equal((await singer('GET', 'member')).status, 401);
+});
