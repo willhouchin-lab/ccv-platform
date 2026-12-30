@@ -11,7 +11,8 @@
 //   config/assignments.json  what singers are asked to practice: a song, a range of measures, and perhaps a rehearsal day and a note
 //   config/setlists.json     performances: a name, perhaps a day, and songs in the order they are sung, and files such as a PDF with the details
 //   attachments/<name>       those files
-//   config/news.json         messages from the team to the members: a title, a text and when it was posted
+//   config/news.json         messages from the team to the members: a title, a text with its formatting and when it was posted
+//   pictures/<name>          the pictures in those messages
 //   manifests/<song>.json    what a published song consists of
 //   versions/<score>.json    which song a corrected score belongs to
 //   files/<song>/<name>      its score and the recordings, one or more per voice
@@ -29,6 +30,7 @@ const SONG_ID = /^[0-9a-f]{64}$/, FILE_NAME = /^[0-9a-f-]{36}\.(musicxml|m4a|web
 // Files on setlists. Only kinds that cannot run anything in the browser. Word files are saved or opened in an app, the others are shown.
 const ATTACHMENT_NAME = /^[0-9a-f-]{36}\.(pdf|jpg|png|docx?)$/;
 const ATTACHMENT_TYPES = { pdf: 'application/pdf', jpg: 'image/jpeg', png: 'image/png', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+const PICTURE_NAME = /^[0-9a-f-]{36}\.jpg$/, MAX_PICTURE_BYTES = 5 * 1024 * 1024, MAX_PICTURES = 10; // The studio makes every picture smaller before it sends it.
 const TYPES = { musicxml: 'text/plain; charset=utf-8', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg' };
 
 class Refusal extends Error {
@@ -100,7 +102,8 @@ async function route(request, env) {
     if (at('PUT', 'attachments', null)) return upload(request, env, attachmentKey(path[1]), MAX_ATTACHMENT_BYTES, 'This file is too large. Files can have up to 25 MB.');
     if (at('POST', 'news')) return saveNews(request, env, director, null);
     if (at('PUT', 'news', null)) return saveNews(request, env, director, path[1]);
-    if (at('DELETE', 'news', null)) { await changeKept(env, 'news', list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
+    if (at('DELETE', 'news', null)) return removeNews(env, path[1]);
+    if (at('PUT', 'pictures', null)) return upload(request, env, pictureKey(path[1]), MAX_PICTURE_BYTES, 'This picture is too large.');
     if (at('DELETE', 'assignments', null)) { await changeAssignments(env, list => list.filter(x => x.id !== path[1])); return json({ ok: true }); }
     throw new Refusal(404, 'Not found.');
   }
@@ -115,6 +118,7 @@ async function route(request, env) {
   if (at('GET', 'setlists')) return listSetlists(env, director);
   if (at('GET', 'attachments', null)) return openAttachment(env, path[1]);
   if (at('GET', 'news')) return listNews(env, director);
+  if (at('GET', 'pictures', null)) return openPicture(env, path[1]);
   if (at('GET', 'songs', null)) {
     const found = await env.GUIDES.get(manifestKey(songId(path[1]))) || await correctedSong(env, path[1]);
     if (!found) throw new Refusal(404, 'This song is no longer published.');
@@ -135,6 +139,7 @@ async function correctedSong(env, version) {
   const known = await env.GUIDES.get(versionKey(version));
   return known && env.GUIDES.get(manifestKey((await known.json()).song));
 }
+function pictureKey(name) { if (!PICTURE_NAME.test(name)) throw new Refusal(404, 'Not found.'); return 'pictures/' + name; }
 function attachmentKey(name) { if (!ATTACHMENT_NAME.test(name)) throw new Refusal(404, 'Not found.'); return 'attachments/' + name; }
 function songId(id) { if (!SONG_ID.test(id)) throw new Refusal(404, 'Not found.'); return id; }
 function fileName(name) { if (!FILE_NAME.test(name)) throw new Refusal(404, 'Not found.'); return name; }
@@ -670,14 +675,14 @@ async function saveSetlist(request, env, director, id) {
     had = filesOf(list.find(x => x.id === id));
     return list.map(x => x.id === id ? { ...x, ...details } : x);
   });
-  await tidyAttachments(env, had);
+  await tidy(env, 'attachments/', attachmentsInUse, had);
   return json({ setlist: list.find(x => x.id === (id || made.id)) });
 }
 
 async function removeSetlist(env, id) {
   let had = [];
   await changeKept(env, 'setlists', list => { had = filesOf(list.find(x => x.id === id)); return list.filter(x => x.id !== id); });
-  await tidyAttachments(env, had);
+  await tidy(env, 'attachments/', attachmentsInUse, had);
   return json({ ok: true });
 }
 
@@ -688,18 +693,19 @@ async function readAttachments(env, sent) {
   // One that somebody else has just taken off is left out.
   return files.filter((f, i) => there[i] && files.findIndex(x => x.file === f.file) === i);
 }
-// Deletes files that no setlist has any more. Others may belong to a setlist that is being saved right now, so they are left for a day.
-async function tidyAttachments(env, had) {
+const attachmentsInUse = async env => (await kept(env, 'setlists')).list.flatMap(filesOf);
+// Deletes files that no setlist, or pictures that no message, has any more. had: those it had before. Others may belong to one that is being saved right now, so they are left for a day.
+async function tidy(env, prefix, inUse, had) {
   try {
-    const used = new Set((await kept(env, 'setlists')).list.flatMap(filesOf)), gone = [];
+    const used = new Set(await inUse(env)), gone = [];
     for (let cursor; ;) {
-      const page = await env.GUIDES.list({ prefix: 'attachments/', cursor });
-      for (const o of page.objects) { const name = o.key.slice(12); if (!used.has(name) && (had.includes(name) || Date.now() - o.uploaded.getTime() > LEFTOVER_MS)) gone.push(o.key); }
+      const page = await env.GUIDES.list({ prefix, cursor });
+      for (const o of page.objects) { const name = o.key.slice(prefix.length); if (!used.has(name) && (had.includes(name) || Date.now() - o.uploaded.getTime() > LEFTOVER_MS)) gone.push(o.key); }
       if (!page.truncated) break;
       cursor = page.cursor;
     }
     if (gone.length) await env.GUIDES.delete(gone.slice(0, 1000));
-  } catch (e) { console.error(e); } // The setlist is already saved; leftovers go next time.
+  } catch (e) { console.error(e); } // The change is already saved; leftovers go next time.
 }
 // Opens in a page of its own, so problems are said in plain words. Only files that are on a setlist can be opened, under the name they have there.
 async function openAttachment(env, name) {
@@ -717,7 +723,8 @@ async function leaveSetlists(env, id) {
   } catch (e) { console.error(e); } // The page leaves out songs that it does not know.
 }
 
-/* News. Each is a message to the members: a title, a text, and when it was posted, which stays the same when it is changed. */
+/* News. Each is a message to the members: a title, a text, and when it was posted, which stays the same when it is changed.
+   content: the text as a list of blocks, described in lib/writing.js. body: its words alone. Messages from before there was formatting have only that. */
 
 async function listNews(env, director) {
   // Newest first. Who wrote a message is for the team, not for members.
@@ -725,17 +732,66 @@ async function listNews(env, director) {
 }
 
 async function saveNews(request, env, director, id) {
-  const sent = await body(request), details = { title: text(sent.title, 120, 'The title is missing.'), body: text(sent.body, 10000, 'The message is missing.').replace(/\r\n?/g, '\n') };
+  const sent = await body(request), title = text(sent.title, 120, 'The title is missing.');
+  // A page that was opened before there was formatting sends only words. They then take the place of what was there.
+  const content = sent.content === undefined ? undefined : await readContent(env, sent.content);
+  const details = { title, body: content ? wordsOf(content) : text(sent.body, 10000, 'The message is missing.').replace(/\r\n?/g, '\n'), content };
   const made = { id: hex(crypto.getRandomValues(new Uint8Array(8))), createdBy: director.name, postedAt: new Date().toISOString() };
+  let had = [];
   const list = await changeKept(env, 'news', list => {
     if (!id) {
       if (list.length >= MAX_NEWS) throw new Refusal(409, 'There is too much news. Please remove some that is old.');
       return [...list, { ...made, ...details }];
     }
     if (!list.some(x => x.id === id)) throw new Refusal(404, 'Someone removed this post.');
+    had = picturesOf(list.find(x => x.id === id));
     return list.map(x => x.id === id ? { ...x, ...details } : x);
   });
+  await tidy(env, 'pictures/', picturesInUse, had);
   return json({ post: list.find(x => x.id === (id || made.id)) });
+}
+
+async function removeNews(env, id) {
+  let had = [];
+  await changeKept(env, 'news', list => { had = picturesOf(list.find(x => x.id === id)); return list.filter(x => x.id !== id); });
+  await tidy(env, 'pictures/', picturesInUse, had);
+  return json({ ok: true });
+}
+
+const picturesOf = post => (post?.content || []).filter(b => b.kind === 'img').map(b => b.file), picturesInUse = async env => (await kept(env, 'news')).list.flatMap(picturesOf);
+// Takes over only what is known here, so whatever a browser sends, members get nothing else.
+async function readContent(env, sent) {
+  const wrong = () => new Refusal(400, 'The message could not be read.'); let length = 0;
+  if (!Array.isArray(sent) || sent.length > 500) throw wrong();
+  const runs = list => {
+    if (!Array.isArray(list)) throw wrong();
+    return list.map(r => {
+      if (typeof r?.text !== 'string') throw wrong();
+      if ((length += r.text.length) > 10000) throw new Refusal(400, 'The message is too long. Please make it shorter, or share it as two posts.');
+      return { text: r.text, ...(r.b ? { b: true } : {}), ...(r.i ? { i: true } : {}), ...(r.u ? { u: true } : {}), ...(typeof r.href === 'string' && r.href.length <= 2000 && /^(https?:\/\/|mailto:)/i.test(r.href) ? { href: r.href } : {}) };
+    }).filter(r => r.text);
+  };
+  const side = value => Number.isInteger(value) && value > 0 && value < 10000 ? value : 1, blocks = [];
+  for (const b of sent) {
+    const align = ['center', 'right', 'justify'].includes(b?.align) ? { align: b.align } : {};
+    if (b?.kind === 'p' || b?.kind === 'h') { const text = runs(b.text); if (text.length) blocks.push({ kind: b.kind, ...align, text }); }
+    else if (b?.kind === 'ul' || b?.kind === 'ol') { if (!Array.isArray(b.items) || b.items.length > 500) throw wrong(); const items = b.items.map(runs).filter(r => r.length); if (items.length) blocks.push({ kind: b.kind, ...align, items }); }
+    else if (b?.kind === 'img') blocks.push({ kind: 'img', file: String(b.file), alt: text(b.alt, 300, 'A picture has no description yet.'), width: side(b.width), height: side(b.height) });
+    else throw wrong();
+  }
+  const pictures = blocks.filter(b => b.kind === 'img'), there = await Promise.all(pictures.map(b => env.GUIDES.head(pictureKey(b.file))));
+  if (pictures.length > MAX_PICTURES) throw new Refusal(400, 'A post can have up to ' + MAX_PICTURES + ' pictures.');
+  if (there.some(x => !x)) throw new Refusal(409, 'A picture did not arrive. Please take it out, add it again and save.');
+  if (!wordsOf(blocks)) throw new Refusal(400, 'The message is missing.');
+  return blocks;
+}
+const wordsOf = blocks => blocks.map(b => b.kind === 'img' ? b.alt : b.items ? b.items.map(r => r.map(x => x.text).join('')).join('\n') : b.text.map(x => x.text).join('')).join('\n\n').trim();
+
+async function openPicture(env, name) {
+  const found = await env.GUIDES.get(pictureKey(name));
+  if (!found) throw new Refusal(404, 'This picture is no longer here.');
+  // Its name never stands for another picture, so a phone may keep it for a while.
+  return new Response(found.body, { headers: { ...PRIVATE, 'Cache-Control': 'private, max-age=604800', 'Content-Type': 'image/jpeg', 'Content-Length': String(found.size), 'Content-Security-Policy': "sandbox; default-src 'none'" } });
 }
 
 async function download(env, key) {

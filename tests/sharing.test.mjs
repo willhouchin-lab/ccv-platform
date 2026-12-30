@@ -439,6 +439,33 @@ test('news is written by directors and read by members, the latest first', async
   assert.deepEqual((await list(singer)).map(x => x.title), ['Second']);
 });
 
+test('news keeps its formatting and pictures, and nothing else', async () => {
+  const s = site(), ask = await director(s), { token } = await (await ask('POST', 'link', {})).json(), singer = s.visitor();
+  await singer('POST', 'choir', { token });
+  const send = async (who = ask, ext = 'jpg') => { const file = crypto.randomUUID() + '.' + ext; return { file, status: (await who('PUT', 'pictures/' + file, 'a picture')).status }; };
+  const there = p => s.env.GUIDES.files.has('pictures/' + p.file), img = (p, more) => ({ kind: 'img', file: p.file, alt: 'The choir', width: 800, height: 600, ...more });
+  assert.equal((await send(singer)).status, 401); assert.equal((await send(ask, 'svg')).status, 404);
+  const one = await send(), two = await send(); assert.equal(one.status, 200);
+
+  const words = [{ text: 'Hello ', b: true, onclick: 'x' }, { text: 'there', i: 1, href: 'javascript:alert(1)' }, { text: '!', u: true, href: 'https://a.example' }];
+  const reply = await ask('POST', 'news', { title: 'T', content: [{ kind: 'h', align: 'center', text: [{ text: 'Head' }], style: 'x' }, { kind: 'p', align: 'middle', text: words }, { kind: 'ul', items: [[{ text: 'a' }], [], [{ text: 'b' }]] }, img(one), img(two, { width: 'x' })] }), { post } = await reply.json();
+  assert.equal(reply.status, 200);
+  const [shown] = (await (await singer('GET', 'news')).json()).news;
+  assert.deepEqual(shown.content, [{ kind: 'h', align: 'center', text: [{ text: 'Head' }] }, { kind: 'p', text: [{ text: 'Hello ', b: true }, { text: 'there', i: true }, { text: '!', u: true, href: 'https://a.example' }] }, { kind: 'ul', items: [[{ text: 'a' }], [{ text: 'b' }]] }, img(one), img(two, { width: 1 })]);
+  assert.equal(shown.body, 'Head\n\nHello there!\n\na\nb\n\nThe choir\n\nThe choir');
+  const bad = content => ask('POST', 'news', { title: 'T', content }).then(r => r.status);
+  for (const content of ['x', [], [{ kind: 'script', text: [] }], [{ kind: 'p', text: [{ text: 5 }] }], [{ kind: 'p', text: [{ text: ' ' }] }], [img(one, { alt: ' ' })], [{ kind: 'p', text: [{ text: 'x'.repeat(10001) }] }]]) assert.equal(await bad(content), 400);
+  assert.equal(await bad([img({ file: crypto.randomUUID() + '.jpg' })]), 409); assert.equal(await bad([img({ file: '../config/team.json' })]), 404);
+
+  const opened = await singer('GET', 'pictures/' + one.file); assert.equal(opened.headers.get('Content-Type'), 'image/jpeg'); assert.equal(await opened.text(), 'a picture');
+  assert.equal((await s.visitor()('GET', 'pictures/' + one.file)).status, 401);
+  // A picture goes with its post, but not one that somebody has just sent for another.
+  const fresh = await send();
+  await ask('PUT', 'news/' + post.id, { title: 'T', content: [img(two)] }); assert.deepEqual([one, two, fresh].map(there), [false, true, true]);
+  await ask('PUT', 'news/' + post.id, { title: 'T', body: 'Only words' }); assert.equal((await (await singer('GET', 'news')).json()).news[0].content, undefined); assert.equal(there(two), false);
+  assert.equal((await ask('DELETE', 'news/' + post.id)).status, 200); assert.equal(there(fresh), true);
+});
+
 test('a lower and an upper singer share a part, and each is only replaced by its own newer recording', async () => {
   const s = site(), ask = await director(s), lines = r => r.song.guides.map(g => [g.id, g.line || '']);
   const send = async (list, more) => {
