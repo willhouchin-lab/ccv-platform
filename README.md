@@ -66,6 +66,12 @@ A song is first called what its score file says. "Rename", in the list under Mor
 
 Phones come first. From 700 pixels wide and 521 high, which is an iPad or a computer window but no phone, the singer's pages use the width of the screen: lists in two columns, larger words, and the music from edge to edge at a size where about four measures fit, never smaller than on a phone. Wider than high, Play sits between the sliders. Those sizes are written twice in `index.html`, in the styles and as `roomy` for the size of the music, and have to stay the same.
 
+## Moving around with a screen reader
+
+On the singer's side, everything that leads to another screen is a link and everything that does something on the same screen is a button. Every section is under a heading, so JAWS and VoiceOver can jump by link or by heading. The practice screen's headings ("Play", "Speed and sound", "The words" and the verses) are not visible, because the layout already shows them. "Back" also says where it leads. Keep to this when adding to these screens: `choices()` makes the links, and `.sr` hides a heading from view only.
+
+Each link has an address (`wayTo()`), such as `/?open=news` or `/?song=...`, so that it also works in a new tab. `arrive()` reads it and then returns the address bar to `/`.
+
 ## The studio screen
 
 The recording screen (`lib/recording.js`) follows a session from top to bottom: the score, the parts with how much of each is recorded, a strip with one box for every measure, then Record and Listen. The measures are chosen by tapping the first and the last one, on the strip or in the score, where they are lit up. Two menus behind the strip hold the choice and appear when they are reached with the keyboard. "Next" suggests up to eight measures that nobody has recorded, and a song opens on those too.
